@@ -1,0 +1,13 @@
+{
+  "name": "lol-ses-veriler",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Hextech VO Studio root runner for LoL Matrix Web and JIT Audio Server",
+  "scripts": {
+    "dev": "node scripts/dev_runner.mjs",
+    "install:web": "npm --prefix lol-matrix-web install",
+    "build": "npm --prefix lol-matrix-web run build",
+    "lint": "npm --prefix lol-matrix-web run lint",
+    "preview": "npm --prefix lol-matrix-web run preview"
+  }
+}
