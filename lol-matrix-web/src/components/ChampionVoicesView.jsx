@@ -125,6 +125,7 @@ export default function ChampionVoicesView({ champions = [], defaultChamp = 'Yas
   const [singleDownloadAlert, setSingleDownloadAlert] = useState(null);
   const [downloadingSingleId, setDownloadingSingleId] = useState(null);
   const [folderOpening, setFolderOpening] = useState(false);
+  const [copiedFolderPath, setCopiedFolderPath] = useState(false);
   const [selectionMode, setSelectionMode] = useState(true);
   const [selectedWems, setSelectedWems] = useState(new Set());
   const [isDaVinciModalOpen, setIsDaVinciModalOpen] = useState(false);
@@ -308,18 +309,38 @@ export default function ChampionVoicesView({ champions = [], defaultChamp = 'Yas
 
   // Windows Klasörünü Doğrudan Aç (İsteğe bağlı dosyayı seçili olarak açar)
   const handleOpenFolder = async (folderPath, filePath = '') => {
-    setFolderOpening(true);
     try {
-      await fetch('http://127.0.0.1:8080/api/open-folder', {
+      const res = await fetch('http://127.0.0.1:8080/api/open-folder', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ folder_path: folderPath, file_path: filePath })
       });
+      if (!res.ok) throw new Error(`Sunucu hatası: ${res.status}`);
+      setFolderOpening(true);
+      setTimeout(() => setFolderOpening(false), 2000);
     } catch (e) {
       console.error("Klasör açma hatası:", e);
-    } finally {
-      setTimeout(() => setFolderOpening(false), 2000);
+      alert("Klasör açılamadı. Klasör yolunu kopyalayıp Dosya Gezgini'ne yapıştırabilirsiniz.");
     }
+  };
+
+  // Klasör yolunu Dosya Gezgini'ne direkt yapıştırılabilir şekilde kopyala
+  const handleCopyFolderPath = async (folderPath) => {
+    if (!folderPath) return;
+    try {
+      await navigator.clipboard.writeText(folderPath);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = folderPath;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedFolderPath(true);
+    setTimeout(() => setCopiedFolderPath(false), 2000);
   };
 
   // Çoklu Seçim Toggle
@@ -776,12 +797,26 @@ export default function ChampionVoicesView({ champions = [], defaultChamp = 'Yas
                   <div className="text-xs font-bold text-teal-200">
                     Toplam {batchSuccess.exported_count} Adet WAV Sesi Başarıyla Klasöre Aktarıldı! (ZIP'siz)
                   </div>
-                  <div className="text-[11px] font-mono text-slate-300 truncate">
-                    📁 {batchSuccess.folder_path}
+                  <div className="text-[11px] font-mono text-slate-300 flex items-center space-x-1.5 min-w-0">
+                    <span className="shrink-0">📁</span>
+                    <span
+                      onClick={() => handleCopyFolderPath(batchSuccess.folder_path)}
+                      title="Kopyalamak için tıkla"
+                      className="truncate select-all cursor-pointer hover:text-teal-200 transition"
+                    >
+                      {batchSuccess.folder_path}
+                    </span>
                   </div>
                 </div>
               </div>
               <div className="flex items-center space-x-2 shrink-0">
+                <button
+                  onClick={() => handleCopyFolderPath(batchSuccess.folder_path)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-bold text-xs flex items-center space-x-1 transition cursor-pointer"
+                >
+                  {copiedFolderPath ? <Check className="w-3.5 h-3.5 text-teal-300" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedFolderPath ? 'Kopyalandı' : 'Yolu Kopyala'}</span>
+                </button>
                 <button
                   onClick={() => handleOpenFolder(batchSuccess.folder_path)}
                   className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-xs flex items-center space-x-1.5 transition cursor-pointer"
@@ -1308,9 +1343,22 @@ export default function ChampionVoicesView({ champions = [], defaultChamp = 'Yas
               </p>
             )}
 
-            <div className="p-2 rounded-lg bg-[#1e222d] border border-slate-700 text-[10px] font-mono text-slate-300 break-all select-all">
-              <span className="text-slate-400 block text-[9px] uppercase font-bold">Kayıt Yeri:</span>
-              {singleDownloadAlert.folder_path}\{singleDownloadAlert.filename}
+            <div className="flex items-center gap-2 p-2 rounded-lg bg-[#1e222d] border border-slate-700">
+              <div
+                onClick={() => handleCopyFolderPath(singleDownloadAlert.folder_path)}
+                title="Dosya Gezgini'ne yapıştırmak için tıkla ve kopyala"
+                className="flex-1 text-[10px] font-mono text-slate-300 break-all select-all cursor-pointer hover:text-teal-200 transition"
+              >
+                {singleDownloadAlert.folder_path}
+              </div>
+              <button
+                onClick={() => handleCopyFolderPath(singleDownloadAlert.folder_path)}
+                title="Klasör yolunu kopyala"
+                className="shrink-0 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-[10px] font-bold flex items-center space-x-1 transition cursor-pointer"
+              >
+                {copiedFolderPath ? <Check className="w-3 h-3 text-teal-300" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedFolderPath ? 'Kopyalandı' : 'Kopyala'}</span>
+              </button>
             </div>
 
             <button

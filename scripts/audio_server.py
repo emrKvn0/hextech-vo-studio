@@ -48,6 +48,24 @@ def hot_reload_all_modules():
         except Exception as e:
             print(f"⚠️ Hot-reload uyarısı ({getattr(mod, '__name__', mod)}): {e}")
 
+
+def open_windows_explorer(folder_path: str, file_path: str = ''):
+    """Windows Dosya Gezgini'ni acar (dosya yolu verildiyse dosyayi secili getirir)."""
+    if sys.platform != 'win32':
+        return
+    abs_file = os.path.abspath(file_path) if file_path else ''
+    abs_folder = os.path.abspath(folder_path) if folder_path else (os.path.dirname(abs_file) if abs_file else '')
+    if abs_folder:
+        os.makedirs(abs_folder, exist_ok=True)
+    if abs_file and os.path.exists(abs_file):
+        subprocess.Popen(f'explorer.exe /select,"{abs_file}"')
+        return
+    if abs_folder:
+        try:
+            subprocess.Popen(f'explorer.exe "{abs_folder}"')
+        except Exception:
+            os.startfile(abs_folder)
+
 class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         # Keep console clean, only print essential requests
@@ -666,7 +684,7 @@ class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
 
             if open_folder and sys.platform == 'win32' and os.path.exists(target_base_dir):
                 try:
-                    os.startfile(target_base_dir)
+                    open_windows_explorer(target_base_dir)
                 except Exception as ex:
                     print(f"Klasor acma hatasi: {ex}")
 
@@ -738,9 +756,9 @@ class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
 
             if open_folder and sys.platform == 'win32':
                 try:
-                    subprocess.Popen(f'explorer /select,"{os.path.abspath(dest_path)}"')
-                except Exception:
-                    os.startfile(target_dir)
+                    open_windows_explorer(target_dir, dest_path)
+                except Exception as ex:
+                    print(f"Klasor acma hatasi: {ex}")
 
             self.send_response(200)
             self.send_cors_headers()
@@ -769,15 +787,7 @@ class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
                 if not folder_path:
                     folder_path = os.path.join(ROOT_DIR, "Indirilen_Sesler")
 
-                folder_path = os.path.abspath(folder_path)
-                os.makedirs(folder_path, exist_ok=True)
-
-                if sys.platform == 'win32':
-                    try:
-                        os.startfile(folder_path)
-                    except Exception as ex:
-                        print(f"os.startfile hatasi: {ex}")
-                        subprocess.Popen(f'explorer "{folder_path}"')
+                open_windows_explorer(folder_path, file_path)
 
                 self.send_response(200)
                 self.send_cors_headers()
