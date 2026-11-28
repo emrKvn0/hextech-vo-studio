@@ -164,7 +164,7 @@ async function main() {
       console.log('🎧 LoL JIT Ses Sunucusu başlatılıyor (http://127.0.0.1:8080)...');
       const audioChild = spawn(pythonCmd, [audioServerPath], {
         cwd: rootDir,
-        stdio: 'inherit',
+        stdio: ['ignore', 'inherit', 'inherit'],
       });
       managedChildren.add(audioChild);
       audioChild.on('exit', (code) => {

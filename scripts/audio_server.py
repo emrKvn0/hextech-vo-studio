@@ -70,15 +70,16 @@ def open_windows_explorer(folder_path: str, file_path: str = ''):
             "$sh.Open($env:HEXTECH_TARGET_FOLDER)"
         )
         res = subprocess.run(
-            ['powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps_script],
+            ['powershell', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps_script],
             env=env,
-            creationflags=0x08000000,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            creationflags=0x08000000,
             timeout=6,
         )
         if res.returncode == 0:
-            return
+            return "shell_com"
     except Exception as ex:
         print(f"Shell.Application klasor acma uyarisi: {ex}")
 
@@ -87,9 +88,12 @@ def open_windows_explorer(folder_path: str, file_path: str = ''):
     ret = ctypes.windll.shell32.ShellExecuteW(None, "open", "explorer.exe", args, None, 1)
     if ret <= 32:
         try:
-            subprocess.Popen(f'explorer.exe {args}')
+            subprocess.Popen(f'explorer.exe {args}', stdin=subprocess.DEVNULL)
+            return "explorer_popen"
         except Exception:
             os.startfile(abs_folder)
+            return "startfile"
+    return "shellexecute"
 
 class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -812,13 +816,13 @@ class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
                 if not folder_path:
                     folder_path = os.path.join(ROOT_DIR, "Indirilen_Sesler")
 
-                open_windows_explorer(folder_path, file_path)
+                method = open_windows_explorer(folder_path, file_path)
 
                 self.send_response(200)
                 self.send_cors_headers()
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
-                self.wfile.write(b'{"success": true}')
+                self.wfile.write(json.dumps({"success": True, "method": method}).encode('utf-8'))
                 return
             except Exception as e:
                 self.send_response(500)
