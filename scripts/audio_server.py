@@ -53,18 +53,23 @@ def open_windows_explorer(folder_path: str, file_path: str = ''):
     """Windows Dosya Gezgini'ni acar (dosya yolu verildiyse dosyayi secili getirir)."""
     if sys.platform != 'win32':
         return
+    import ctypes
     abs_file = os.path.abspath(file_path) if file_path else ''
     abs_folder = os.path.abspath(folder_path) if folder_path else (os.path.dirname(abs_file) if abs_file else '')
     if abs_folder:
         os.makedirs(abs_folder, exist_ok=True)
-    if abs_file and os.path.exists(abs_file):
-        subprocess.Popen(f'explorer.exe /select,"{abs_file}"')
+
+    args = f'/select,"{abs_file}"' if (abs_file and os.path.exists(abs_file)) else (f'"{abs_folder}"' if abs_folder else '')
+    if not args:
         return
-    if abs_folder:
+
+    res = ctypes.windll.shell32.ShellExecuteW(None, "open", "explorer.exe", args, None, 1)
+    if res <= 32:
         try:
-            subprocess.Popen(f'explorer.exe "{abs_folder}"')
+            subprocess.Popen(f'explorer.exe {args}')
         except Exception:
-            os.startfile(abs_folder)
+            if abs_folder:
+                os.startfile(abs_folder)
 
 class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
