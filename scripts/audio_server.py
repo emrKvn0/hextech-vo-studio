@@ -50,7 +50,7 @@ def hot_reload_all_modules():
 
 
 def open_windows_explorer(folder_path: str, file_path: str = ''):
-    """Windows Dosya Gezgini'ni acar (dosya yolu verildiyse dosyayi secili getirir)."""
+    """Windows Dosya Gezgini'ni acar (Shell.Application COM ile virgullu/Turkce yollarda da guvenilir)."""
     if sys.platform != 'win32':
         return
     import ctypes
@@ -58,18 +58,38 @@ def open_windows_explorer(folder_path: str, file_path: str = ''):
     abs_folder = os.path.abspath(folder_path) if folder_path else (os.path.dirname(abs_file) if abs_file else '')
     if abs_folder:
         os.makedirs(abs_folder, exist_ok=True)
-
-    args = f'/select,"{abs_file}"' if (abs_file and os.path.exists(abs_file)) else (f'"{abs_folder}"' if abs_folder else '')
-    if not args:
+    if not abs_folder:
         return
 
-    res = ctypes.windll.shell32.ShellExecuteW(None, "open", "explorer.exe", args, None, 1)
-    if res <= 32:
+    # 1. Yöntem: Shell.Application COM (explorer.exe CLI / DDE kısıtlamalarını ve arka plan thread sorunlarını aşar)
+    try:
+        env = os.environ.copy()
+        env['HEXTECH_TARGET_FOLDER'] = abs_folder
+        ps_script = (
+            "$sh = New-Object -ComObject Shell.Application; "
+            "$sh.Open($env:HEXTECH_TARGET_FOLDER)"
+        )
+        res = subprocess.run(
+            ['powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps_script],
+            env=env,
+            creationflags=0x08000000,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=6,
+        )
+        if res.returncode == 0:
+            return
+    except Exception as ex:
+        print(f"Shell.Application klasor acma uyarisi: {ex}")
+
+    # 2. Yöntem (Fallback): ShellExecuteW / explorer.exe
+    args = f'/select,"{abs_file}"' if (abs_file and os.path.exists(abs_file)) else f'"{abs_folder}"'
+    ret = ctypes.windll.shell32.ShellExecuteW(None, "open", "explorer.exe", args, None, 1)
+    if ret <= 32:
         try:
             subprocess.Popen(f'explorer.exe {args}')
         except Exception:
-            if abs_folder:
-                os.startfile(abs_folder)
+            os.startfile(abs_folder)
 
 class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
