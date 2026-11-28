@@ -307,21 +307,23 @@ export default function ChampionVoicesView({ champions = [], defaultChamp = 'Yas
     }
   };
 
-  // Windows Klasörünü Doğrudan Aç (İsteğe bağlı dosyayı seçili olarak açar)
-  const handleOpenFolder = async (folderPath, filePath = '') => {
-    try {
-      const res = await fetch('http://127.0.0.1:8080/api/open-folder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ folder_path: folderPath, file_path: filePath })
-      });
-      if (!res.ok) throw new Error(`Sunucu hatası: ${res.status}`);
-      setFolderOpening(true);
-      setTimeout(() => setFolderOpening(false), 2000);
-    } catch (e) {
-      console.error("Klasör açma hatası:", e);
-      alert("Klasör açılamadı. Klasör yolunu kopyalayıp Dosya Gezgini'ne yapıştırabilirsiniz.");
-    }
+  // Windows Klasörünü Özel Protokol (hextech-folder://) ile Doğrudan Tarayıcıdan Aç
+  const handleOpenFolder = (folderPath, filePath = '') => {
+    if (!folderPath && !filePath) return;
+    const params = new URLSearchParams();
+    if (folderPath) params.set('folder', folderPath);
+    if (filePath) params.set('file', filePath);
+    const uri = `hextech-folder://open?${params.toString()}`;
+
+    const link = document.createElement('a');
+    link.href = uri;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    setFolderOpening(true);
+    setTimeout(() => setFolderOpening(false), 2000);
   };
 
   // Klasör yolunu Dosya Gezgini'ne direkt yapıştırılabilir şekilde kopyala

@@ -49,51 +49,35 @@ def hot_reload_all_modules():
             print(f"⚠️ Hot-reload uyarısı ({getattr(mod, '__name__', mod)}): {e}")
 
 
-def open_windows_explorer(folder_path: str, file_path: str = ''):
-    """Windows Dosya Gezgini'ni acar (Shell.Application COM ile virgullu/Turkce yollarda da guvenilir)."""
-    if sys.platform != 'win32':
-        return
+def _to_windows_short_path(path_str: str) -> str:
+    """Turkce karakter, bosluk ve virgul sorunlarini asmak icin Windows 8.3 kisa yolunu doner."""
+    if not path_str or sys.platform != 'win32':
+        return path_str
     import ctypes
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(path_str, buf, len(buf))
+    return buf.value if (n and n < len(buf)) else path_str
+
+
+def open_windows_explorer(folder_path: str, file_path: str = ''):
+    """Windows Dosya Gezgini'ni 8.3 kisa yol ile aninda acar (dosya verildiyse secili getirir)."""
+    if sys.platform != 'win32':
+        return "unsupported"
     abs_file = os.path.abspath(file_path) if file_path else ''
     abs_folder = os.path.abspath(folder_path) if folder_path else (os.path.dirname(abs_file) if abs_file else '')
     if abs_folder:
         os.makedirs(abs_folder, exist_ok=True)
     if not abs_folder:
-        return
+        return "empty"
 
-    # 1. Yöntem: Shell.Application COM (explorer.exe CLI / DDE kısıtlamalarını ve arka plan thread sorunlarını aşar)
-    try:
-        env = os.environ.copy()
-        env['HEXTECH_TARGET_FOLDER'] = abs_folder
-        ps_script = (
-            "$sh = New-Object -ComObject Shell.Application; "
-            "$sh.Open($env:HEXTECH_TARGET_FOLDER)"
-        )
-        res = subprocess.run(
-            ['powershell', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps_script],
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=0x08000000,
-            timeout=6,
-        )
-        if res.returncode == 0:
-            return "shell_com"
-    except Exception as ex:
-        print(f"Shell.Application klasor acma uyarisi: {ex}")
+    if abs_file and os.path.exists(abs_file):
+        short_file = _to_windows_short_path(abs_file)
+        subprocess.Popen(['explorer.exe', f'/select,{short_file}'], stdin=subprocess.DEVNULL)
+        return "explorer_select_short"
 
-    # 2. Yöntem (Fallback): ShellExecuteW / explorer.exe
-    args = f'/select,"{abs_file}"' if (abs_file and os.path.exists(abs_file)) else f'"{abs_folder}"'
-    ret = ctypes.windll.shell32.ShellExecuteW(None, "open", "explorer.exe", args, None, 1)
-    if ret <= 32:
-        try:
-            subprocess.Popen(f'explorer.exe {args}', stdin=subprocess.DEVNULL)
-            return "explorer_popen"
-        except Exception:
-            os.startfile(abs_folder)
-            return "startfile"
-    return "shellexecute"
+    short_folder = _to_windows_short_path(abs_folder)
+    subprocess.Popen(['explorer.exe', short_folder], stdin=subprocess.DEVNULL)
+    return "explorer_short"
 
 class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):

@@ -16,6 +16,7 @@ const webMatrixJson = path.join(webDir, 'public', 'data', 'lol_matrix_data.json'
 const lorFullDbJson = path.join(rootDir, 'cache', 'lor_full_database.json');
 const vgmstreamExe = path.join(rootDir, 'vgmstream', 'vgmstream-cli.exe');
 const distVgmstreamDir = path.join(rootDir, 'dist', 'LoL_Studio', '_internal', 'vgmstream');
+const openFolderUriScript = path.join(rootDir, 'scripts', 'open_folder_uri.py');
 const viteBin = path.join(
   webDir,
   'node_modules',
@@ -55,6 +56,24 @@ function resolvePythonCommand() {
     }
   }
   return null;
+}
+
+function registerWindowsFolderProtocol(pythonCmd) {
+  if (process.platform !== 'win32' || !pythonCmd || !fs.existsSync(openFolderUriScript)) {
+    return;
+  }
+  const pyExeRes = spawnSync(pythonCmd, ['-c', 'import sys, os; p = os.path.join(os.path.dirname(sys.executable), "pythonw.exe"); print(p if os.path.exists(p) else sys.executable)'], {
+    encoding: 'utf-8',
+  });
+  const pywExe = (pyExeRes.stdout || '').trim();
+  if (!pywExe) {
+    return;
+  }
+  const baseKey = 'HKCU\\Software\\Classes\\hextech-folder';
+  const cmdValue = `"${pywExe}" "${openFolderUriScript}" "%1"`;
+  spawnSync('reg', ['add', baseKey, '/ve', '/d', 'URL:Hextech Folder Protocol', '/f'], { stdio: 'ignore' });
+  spawnSync('reg', ['add', baseKey, '/v', 'URL Protocol', '/d', '', '/f'], { stdio: 'ignore' });
+  spawnSync('reg', ['add', `${baseKey}\\shell\\open\\command`, '/ve', '/d', cmdValue, '/f'], { stdio: 'ignore' });
 }
 
 function isPortOpen(port, host = '127.0.0.1', timeoutMs = 300) {
@@ -114,6 +133,7 @@ async function main() {
   }
 
   const pythonCmd = resolvePythonCommand();
+  registerWindowsFolderProtocol(pythonCmd);
 
   if (!fs.existsSync(webMatrixJson)) {
     fs.mkdirSync(path.dirname(webMatrixJson), { recursive: true });
