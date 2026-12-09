@@ -78,7 +78,8 @@ cache/
 PBE_Cache/
 Downloaded_TR_WADs/
 .scratch_opencaptions/
-.agents/
+.agents/*
+!.agents/skills/
 tools/
 vgmstream/
 
