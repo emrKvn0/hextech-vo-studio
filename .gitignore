@@ -76,6 +76,7 @@ DaVinci_Exports/
 DaVinci_Test_Projesi/
 cache/
 PBE_Cache/
+Downloaded_TR_WADs/
 .scratch_opencaptions/
 .agents/
 tools/
@@ -87,6 +88,7 @@ vgmstream/
 *.mp3
 *.bnk
 *.wad
+*.wad.client
 *.exe
 *.dll
 *.fcpxml

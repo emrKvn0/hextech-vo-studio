@@ -157,6 +157,93 @@ function hexToFcpxmlRgba(hex, alpha = 1) {
   return `${r.toFixed(2)} ${g.toFixed(2)} ${b.toFixed(2)} ${alpha}`;
 }
 
+function HextechPlate({
+  children,
+  className = '',
+  chamfer = 12,
+  glowColor = '#40e0f2',
+  borderFrom = '#866228',
+  borderMid = '#f8e8bc',
+  compact = false,
+  showBottomCrest = true,
+}) {
+  const clip = `polygon(${chamfer}px 0, calc(100% - ${chamfer}px) 0, 100% ${chamfer}px, 100% calc(100% - ${chamfer}px), calc(100% - ${chamfer}px) 100%, ${chamfer}px 100%, 0 calc(100% - ${chamfer}px), 0 ${chamfer}px)`;
+  const innerChamfer = Math.max(4, chamfer - 3);
+  const innerClip = `polygon(${innerChamfer}px 0, calc(100% - ${innerChamfer}px) 0, 100% ${innerChamfer}px, 100% calc(100% - ${innerChamfer}px), calc(100% - ${innerChamfer}px) 100%, ${innerChamfer}px 100%, 0 calc(100% - ${innerChamfer}px), 0 ${innerChamfer}px)`;
+
+  return (
+    <div className={`relative flex items-center justify-center ${className}`}>
+      {/* Sol & Sağ Hextech Yatay Enerji Kanatları */}
+      <div
+        className="pointer-events-none absolute right-full top-1/2 -translate-y-1/2 h-[2px] w-7 sm:w-10"
+        style={{ background: `linear-gradient(to left, ${borderMid}, transparent)` }}
+      />
+      <div
+        className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 h-[2px] w-7 sm:w-10"
+        style={{ background: `linear-gradient(to right, ${borderMid}, transparent)` }}
+      />
+
+      {/* Dış Metalik Altın Pahlı Çerçeve */}
+      <div
+        className="relative w-full p-[1.5px] shadow-[0_12px_32px_rgba(0,0,0,0.75)]"
+        style={{
+          clipPath: clip,
+          background: `linear-gradient(90deg, ${borderFrom} 0%, #d4a853 25%, ${borderMid} 50%, #d4a853 75%, ${borderFrom} 100%)`,
+        }}
+      >
+        {/* İç Buzlu Obsidyen Cam + İnce Filigran */}
+        <div
+          className={`relative w-full backdrop-blur-md flex flex-col items-center justify-center ${compact ? 'px-4 py-1' : 'px-6 py-2.5'}`}
+          style={{
+            clipPath: clip,
+            background: `radial-gradient(ellipse at top center, ${glowColor}28 0%, rgba(12, 22, 40, 0.88) 48%, rgba(5, 10, 20, 0.94) 100%)`,
+          }}
+        >
+          {/* İnce İç Filigran Çerçeve */}
+          <div
+            className="pointer-events-none absolute inset-[3px] opacity-40"
+            style={{
+              clipPath: innerClip,
+              boxShadow: `inset 0 0 0 1px ${borderMid}`,
+            }}
+          />
+          <div className="relative z-10 w-full flex flex-col items-center justify-center">
+            {children}
+          </div>
+        </div>
+      </div>
+
+      {/* Üst Merkez Elmas Arma */}
+      <span
+        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rotate-45 border border-[#121a2b]"
+        style={{
+          background: `radial-gradient(circle, #ffffff 10%, ${glowColor} 65%, ${borderMid} 100%)`,
+          boxShadow: `0 0 10px ${glowColor}`,
+        }}
+      />
+      {/* Alt Merkez Elmas Arma */}
+      {showBottomCrest && (
+        <span
+          className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-2 h-2 rotate-45 border border-[#121a2b]"
+          style={{
+            background: `radial-gradient(circle, #ffffff 10%, ${glowColor} 65%, ${borderMid} 100%)`,
+            boxShadow: `0 0 8px ${glowColor}`,
+          }}
+        />
+      )}
+      {/* Sol & Sağ Elmas Mücevherler */}
+      <span
+        className="pointer-events-none absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rotate-45 border border-[#f8e8bc]"
+        style={{ backgroundColor: glowColor, boxShadow: `0 0 8px ${glowColor}` }}
+      />
+      <span
+        className="pointer-events-none absolute right-0 top-1/2 translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rotate-45 border border-[#f8e8bc]"
+        style={{ backgroundColor: glowColor, boxShadow: `0 0 8px ${glowColor}` }}
+      />
+    </div>
+  );
+}
+
 export default function FcpxmlFontSimulatorView() {
   // Kayıtlı FCPXML font ayarlarını yükle
   const savedConfig = useMemo(() => {
@@ -280,7 +367,7 @@ export default function FcpxmlFontSimulatorView() {
             <title name="${speakerText.toUpperCase()} -> ${targetText.toUpperCase()}" ref="r_title" offset="0s" duration="300/60s" start="0s">
               <adjust-transform position="0 -34.027778" scale="1 1"/>
               <text>
-                <text-style ref="ts_spk">[ ${speakerText.toUpperCase()} ➔ ${targetText.toUpperCase()} • ${actionText} ]</text-style>
+                <text-style ref="ts_spk">${speakerText.toUpperCase()} ➔ ${targetText.toUpperCase()} • ${actionText}</text-style>
                 <text-style ref="ts_quote">&#13;&#10;${quoteText}</text-style>
               </text>
               <text-style-def id="ts_spk">
@@ -488,18 +575,25 @@ export default function FcpxmlFontSimulatorView() {
             {simLayout === 'champion_voices' && (
               <div className="relative w-full h-full flex">
                 {/* Sol %50: Konuşan Şampiyon - Karakter objesini merkeze hizala (Sol kenar yerine ana karakteri odaklar) */}
-                <div className="relative w-1/2 h-full overflow-hidden border-r border-black/40">
+                <div className="relative w-1/2 h-full overflow-hidden">
                   <img
                     src={selectedPreset.speakerImg}
                     alt={speakerText}
                     className="w-full h-full object-cover object-[25%_center]"
                   />
-                  {/* Üst Sol Konuşan Başlığı (lane="3" - DaVinci position="-44.444444 40.277778") */}
-                  <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap">
-                    <div className="px-3 py-1 rounded-xl bg-black/60 backdrop-blur-sm border border-cyan-400/40" style={commonTextStyle(spkColorHex, Math.max(13, Math.round(previewSpkPx * 0.9)), false)}>
-                      {speakerText.toLocaleUpperCase('tr-TR')}
-                    </div>
+                  {/* Üst Sol Konuşan Hextech İsim Plakası (lane="3" - DaVinci position="-44.444444 40.277778") */}
+                  <div className="absolute top-6 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap min-w-[44%]">
+                    <HextechPlate chamfer={8} glowColor={spkColorHex} compact showBottomCrest={false}>
+                      <div style={commonTextStyle(spkColorHex, Math.max(12, Math.round(previewSpkPx * 0.85)), false)}>
+                        {speakerText.toLocaleUpperCase('tr-TR')}
+                      </div>
+                    </HextechPlate>
                   </div>
+                </div>
+
+                {/* Orta Metalik Altın Hextech Dikey Ayırıcı */}
+                <div className="pointer-events-none absolute left-1/2 top-0 bottom-[18%] -translate-x-1/2 w-[2px] z-20 bg-gradient-to-b from-transparent via-[#f5e1a4] to-[#c89b3c] shadow-[0_0_12px_rgba(0,0,0,0.9)]">
+                  <span className="absolute top-8 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rotate-45 bg-amber-300 border border-slate-950 shadow-[0_0_10px_#f5c852]" />
                 </div>
 
                 {/* Sağ %50: Atıfta Bulunulan Hedef Karakter - Karakter objesini merkeze hizala */}
@@ -509,22 +603,29 @@ export default function FcpxmlFontSimulatorView() {
                     alt={targetText}
                     className="w-full h-full object-cover object-[75%_center]"
                   />
-                  {/* Üst Sağ Hedef Başlığı (lane="4" - DaVinci position="44.444444 40.277778") */}
-                  <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap">
-                    <div className="px-3 py-1 rounded-xl bg-black/60 backdrop-blur-sm border border-amber-400/40" style={commonTextStyle('#ffa640', Math.max(13, Math.round(previewSpkPx * 0.9)), false)}>
-                      {targetText.toLocaleUpperCase('tr-TR')}
-                    </div>
+                  {/* Üst Sağ Hedef Hextech İsim Plakası (lane="4" - DaVinci position="44.444444 40.277778") */}
+                  <div className="absolute top-6 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap min-w-[44%]">
+                    <HextechPlate chamfer={8} glowColor="#ffa640" compact showBottomCrest={false}>
+                      <div style={commonTextStyle('#ffa640', Math.max(12, Math.round(previewSpkPx * 0.85)), false)}>
+                        {targetText.toLocaleUpperCase('tr-TR')}
+                      </div>
+                    </HextechPlate>
                   </div>
                 </div>
 
-                {/* Alt Orta Güvenli Bölge (Y = -540px / lane="2"): DaVinci'deki Küçültülmüş Zarif Buzlu Cam Replik Şeridi */}
-                <div className="absolute bottom-4 left-[16%] right-[16%] z-20 flex flex-col items-center justify-center px-5 py-2 rounded-xl bg-black/75 backdrop-blur-md border border-white/15 shadow-2xl">
-                  <div style={commonTextStyle(spkColorHex, Math.max(11, Math.round(previewSpkPx * 0.82)), true)}>
-                    [ {speakerText.toLocaleUpperCase('tr-TR')} ➔ {targetText.toLocaleUpperCase('tr-TR')} • {actionText} ]
-                  </div>
-                  <div className="mt-0.5 text-center" style={commonTextStyle(quoteColorHex, Math.max(12, Math.round(previewQuotePx * 0.85)), false)}>
-                    “{quoteText}”
-                  </div>
+                {/* Alt Sinematik Vinyet */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/70 via-black/25 to-transparent z-10" />
+
+                {/* Alt Orta Güvenli Bölge (Y = -540px / lane="2"): Pahlı Metalik Hextech Eylem & Replik HUD Plakası */}
+                <div className="absolute bottom-4 left-[14%] right-[14%] z-20">
+                  <HextechPlate chamfer={14} glowColor={spkColorHex}>
+                    <div style={commonTextStyle(spkColorHex, Math.max(11, Math.round(previewSpkPx * 0.82)), true)}>
+                      {actionText}
+                    </div>
+                    <div className="mt-0.5 text-center" style={commonTextStyle(quoteColorHex, Math.max(12, Math.round(previewQuotePx * 0.84)), false)}>
+                      “{quoteText}”
+                    </div>
+                  </HextechPlate>
                 </div>
               </div>
             )}
@@ -532,11 +633,15 @@ export default function FcpxmlFontSimulatorView() {
             {/* LAYOUT 2: BİREBİR DİYALOG (SOL & SAĞ ARALIKLI KARTLAR) */}
             {simLayout === 'versus_dialogue' && (
               <div className="relative w-full h-full bg-[radial-gradient(ellipse_at_center,_#162238_0%,_#050811_100%)] flex flex-col justify-between p-6">
-                {/* Üst Orta Etkileşim Başlığı (lane="3") */}
-                <div className="mt-4 z-20 flex flex-col items-center gap-1.5">
-                  <span style={commonTextStyle(quoteColorHex, Math.max(13, Math.round(previewSpkPx * 0.9)), true)}>
-                    {actionText}
-                  </span>
+                {/* Üst Orta Pahlı Hextech Etkileşim Başlığı Plakası (lane="2") */}
+                <div className="mt-4 z-20 flex flex-col items-center gap-2">
+                  <div className="w-[54%] max-w-md">
+                    <HextechPlate chamfer={10} glowColor="#f43f5e" compact>
+                      <span style={commonTextStyle(quoteColorHex, Math.max(12, Math.round(previewSpkPx * 0.82)), false)}>
+                        {actionText}
+                      </span>
+                    </HextechPlate>
+                  </div>
                   {/* Sıra Değiştirme Butonu (Sol / Sağ test simülasyonu) */}
                   <div className="flex items-center gap-2">
                     <button
@@ -565,7 +670,11 @@ export default function FcpxmlFontSimulatorView() {
                 </div>
 
                 {/* Sol ve Sağ Aralıklı Karakter Kartları (scale="0.44 0.44") */}
-                <div className="grid grid-cols-2 gap-8 px-4 my-auto items-center z-10">
+                <div className="relative grid grid-cols-2 gap-8 px-4 my-auto items-center z-10">
+                  {/* Kartlar Arası Hextech Dikey Enerji Sütunu */}
+                  <div className="pointer-events-none absolute left-1/2 top-4 bottom-8 -translate-x-1/2 w-[2px] bg-gradient-to-b from-transparent via-amber-300/80 to-transparent">
+                    <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rotate-45 bg-rose-500 border border-amber-200 shadow-[0_0_10px_#f43f5e]" />
+                  </div>
                   {/* Sol Kart (Soldaki Şampiyon) */}
                   <div className={`flex flex-col items-center transition-all duration-300 ${simSpeakingSide === 'left' ? '-translate-y-3' : 'opacity-70 translate-y-3'}`}>
                     <div className={`w-full aspect-video rounded-xl overflow-hidden transition-all duration-300 ${
@@ -638,13 +747,13 @@ export default function FcpxmlFontSimulatorView() {
                   </div>
                 </div>
 
-                {/* Sağ Üst Olay / Eylem Etiketi (X=2090 Y=890) */}
-                <div className="w-[42%] pl-6 flex flex-col items-center justify-center">
-                  <div className="p-3 rounded-xl bg-black/40 border border-amber-500/30">
-                    <div style={commonTextStyle(quoteColorHex, previewSpkPx, true)}>
+                {/* Sağ Üst Hextech Olay / Eylem Plakası (X=2090 Y=890 • PNG + Title) */}
+                <div className="w-[42%] pl-8 pr-4 flex flex-col items-center justify-center">
+                  <HextechPlate chamfer={12} glowColor="#f5c852" className="w-full">
+                    <div style={commonTextStyle(quoteColorHex, Math.max(13, Math.round(previewSpkPx * 0.88)), true)}>
                       {actionText}
                     </div>
-                  </div>
+                  </HextechPlate>
                 </div>
               </div>
             )}

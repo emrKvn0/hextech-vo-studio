@@ -1239,6 +1239,8 @@ class VOPipeline:
                 "unmatched_count": 0
             }
 
+        all_processed_quotes = quotes
+
         # İstatistikleri hesapla
         triggers_count = {}
         for q in all_processed_quotes:
@@ -1248,11 +1250,6 @@ class VOPipeline:
         report["total_quotes"] = len(all_processed_quotes)
         report["trigger_distribution"] = triggers_count
         report["first_5_quotes"] = all_processed_quotes[:5]
-        report["match_summary"] = {
-            "matched_count": match_data["matched_count"],
-            "needs_review_count": match_data["needs_review_count"],
-            "unmatched_count": match_data["unmatched_count"]
-        }
 
         # 4. JSON Çıktısını Projenin Veri Klasörüne Kaydet (Adım 7)
         champ_output_dir = os.path.join(CHAMPIONS_DIR, champion)

@@ -360,43 +360,114 @@ class DaVinciTimelineExporter:
     @staticmethod
     def balance_wrap(text: str, max_chars: int = 38) -> str:
         """
-        Replik metnini kadraj dışına taşmayacak şekilde 38 karakteri aşınca 
-        en uygun kelime boşluklarından satırlara böler (2 veya gerekiyorsa 3 satır).
+        Replik metnini kadraj ve Hextech kutusu dışına taşmayacak şekilde
+        simetrik/dengeli satırlara böler (tek kelimelik yetim alt satır bırakmaz).
         """
-        if not text or len(text) <= max_chars:
+        if not text:
             return text
-        words = text.strip().split()
-        if not words:
-            return text
-        lines = []
-        cur_line = []
-        cur_len = 0
-        for w in words:
-            add_len = len(w) + (1 if cur_line else 0)
-            if cur_len + add_len > max_chars:
-                if cur_line:
-                    lines.append(' '.join(cur_line))
-                    cur_line = [w]
-                    cur_len = len(w)
-                else:
-                    lines.append(w)
-                    cur_line = []
-                    cur_len = 0
-            else:
-                cur_line.append(w)
-                cur_len += add_len
-        if cur_line:
-            lines.append(' '.join(cur_line))
-        return '\n'.join(lines)
+        clean = " ".join(text.strip().split())
+        if len(clean) <= max_chars:
+            return clean
+        words = clean.split()
+        if len(words) <= 1:
+            return clean
 
-    @staticmethod
-    def turkish_upper(text: str) -> str:
+        # Greedy minimum satır sayısını bul
+        def _greedy(limit):
+            out, cur, clen = [], [], 0
+            for w in words:
+                add = len(w) + (1 if cur else 0)
+                if cur and clen + add > limit:
+                    out.append(' '.join(cur))
+                    cur = [w]
+                    clen = len(w)
+                else:
+                    cur.append(w)
+                    clen += add
+            if cur:
+                out.append(' '.join(cur))
+            return out
+
+        base_lines = _greedy(max_chars)
+        target_n = len(base_lines)
+        if target_n <= 1:
+            return base_lines[0]
+
+        # Aynı satır sayısında en dengeli (en küçük maksimum satır genişlikli) bölünmeyi bul
+        lo = max(len(w) for w in words)
+        hi = max_chars
+        best = base_lines
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            cand = _greedy(mid)
+            if len(cand) <= target_n:
+                best = cand
+                hi = mid - 1
+            else:
+                lo = mid + 1
+        return '\n'.join(best)
+
+    _CHAMPION_DISPLAY_ALIASES = {
+        'aurelionsol': 'Aurelion Sol',
+        'belveth': "Bel'Veth",
+        'chogath': "Cho'Gath",
+        'drmundo': 'Dr. Mundo',
+        'jarvaniv': 'Jarvan IV',
+        'jarvan4': 'Jarvan IV',
+        'kaisa': "Kai'Sa",
+        'khazix': "Kha'Zix",
+        'kogmaw': "Kog'Maw",
+        'ksante': "K'Sante",
+        'leblanc': 'LeBlanc',
+        'leesin': 'Lee Sin',
+        'masteryi': 'Master Yi',
+        'missfortune': 'Miss Fortune',
+        'monkeyking': 'Wukong',
+        'nunu': 'Nunu & Willump',
+        'nunuwillump': 'Nunu & Willump',
+        'reksai': "Rek'Sai",
+        'renata': 'Renata Glasc',
+        'renataglasc': 'Renata Glasc',
+        'tahmkench': 'Tahm Kench',
+        'twistedfate': 'Twisted Fate',
+        'velkoz': "Vel'Koz",
+        'xinzhao': 'Xin Zhao',
+        'irelia': 'İrelia',
+        'illaoi': 'İllaoi',
+        'ivern': 'İvern',
+    }
+
+    @classmethod
+    def format_champion_display_name(cls, text: str) -> str:
         """
-        Türkçe karakter kurallarına uygun BÜYÜK HARF dönüşümü (i -> İ, ı -> I).
-        Jarvan IV gibi Roma rakamı içeren isimlerde 'IV' korunur, 'İV' yapılmaz.
+        Riot dahili / bitişik şampiyon adlarını düzgün, okunaklı ve boşluklu hale getirir:
+        Örn: 'AurelionSol' -> 'Aurelion Sol', 'MasterYi' -> 'Master Yi', 'KhaZix' -> "Kha'Zix", 'JarvanIV' -> 'Jarvan IV'.
         """
         if not text:
             return ""
+        raw = str(text).strip()
+        if not raw:
+            return ""
+        norm_key = re.sub(r'[^a-z0-9]', '', raw.lower())
+        if norm_key in cls._CHAMPION_DISPLAY_ALIASES:
+            return cls._CHAMPION_DISPLAY_ALIASES[norm_key]
+        # Alt çizgileri boşluğa çevir
+        cleaned = raw.replace('_', ' ').strip()
+        # Bitişik PascalCase kelimeleri ayır (örn: TwistedFate -> Twisted Fate), LeBlanc'ı koru
+        if ' ' not in cleaned and norm_key != 'leblanc':
+            cleaned = re.sub(r'([a-zığüşöç])([A-ZİĞÜŞÖÇ])', r'\1 \2', cleaned)
+        cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+        return cleaned
+
+    @classmethod
+    def turkish_upper(cls, text: str) -> str:
+        """
+        Türkçe karakter kurallarına uygun BÜYÜK HARF dönüşümü (i -> İ, ı -> I).
+        Bitişik şampiyon adlarını ('AurelionSol' -> 'AURELİON SOL') ve Roma rakamlarını ('IV') korur.
+        """
+        if not text:
+            return ""
+        formatted = cls.format_champion_display_name(text)
         mapping = {
             'i': 'İ',
             'ı': 'I',
@@ -408,15 +479,18 @@ class DaVinciTimelineExporter:
         }
         special_names = {
             'irelia': 'İRELİA',
+            'i̇relia': 'İRELİA',
             'illaoi': 'İLLAOİ',
+            'i̇llaoi': 'İLLAOİ',
             'ivern': 'İVERN',
+            'i̇vern': 'İVERN',
             'jarvan iv': 'JARVAN IV',
             'jarvan': 'JARVAN'
         }
-        low = text.lower().strip()
+        low = formatted.lower().strip()
         if low in special_names:
             return special_names[low]
-        res = ''.join(mapping.get(c, mapping.get(c.lower(), c.upper())) if c.lower() in mapping else c.upper() for c in text)
+        res = ''.join(mapping.get(c, mapping.get(c.lower(), c.upper())) if c.lower() in mapping else c.upper() for c in formatted)
         # Jarvan IV ve Roma rakamlarında 'İV' -> 'IV' düzeltmesi
         res = re.sub(r'\bJARVAN\s+İV\b', 'JARVAN IV', res, flags=re.IGNORECASE)
         res = re.sub(r'\bİV\b', 'IV', res)
@@ -424,6 +498,161 @@ class DaVinciTimelineExporter:
         res = re.sub(r'\bİİİ\b', 'III', res)
         res = re.sub(r'\bİX\b', 'IX', res)
         return res
+
+    @classmethod
+    def simplify_action_for_video(
+        cls,
+        action_raw: str,
+        raw_event: str = "",
+        speaker: str = "",
+        target: str = "",
+        has_target_on_screen: bool = False,
+    ) -> str:
+        """
+        Video HUD üzerinde gösterilecek eylem metnini global olarak sadeleştirir:
+        - Ekranda zaten görünen konuşan/hedef şampiyon isimlerini tekrarlamaz.
+        - Parantez içi teknik kısaltmaları ((CTRL+2), (Kill), (First Blood), (Recall), (SFX) vb.) temizler.
+        - Gereksiz uzun kalıpları net, vurucu ve okunaklı Türkçe eyleme dönüştürür:
+          Örn: 'AurelionSol Üzerinde Yetenek Kullanınca' -> 'Yetenek Kullanınca'
+               'Düşman AurelionSol ile İlk Karşılaşınca' -> 'İlk Karşılaşma'
+               'AurelionSol Kışkırtılınca (CTRL+2)' -> 'Kışkırtınca'
+        """
+        text = str(action_raw or "").strip()
+        ev = str(raw_event or "").lower()
+
+        if not text and ev:
+            text = cls.format_event_action_template(raw_event, "")
+
+        # 1) Parantez içi teknik kısaltmaları temizle ((CTRL+2), (Kill), (First Blood), (Kostüm 3), #1 vb.)
+        text = re.sub(
+            r'\s*\((?:CTRL\+\d[^)]*|Kill|First Blood|Penta|Quadra Kill|Triple Kill|Double Kill|Ace|Killing Spree|Shutdown|Recall|SFX|Joke|Taunt|Laugh|Kostüm\s*\d+)\)',
+            '',
+            text,
+            flags=re.IGNORECASE,
+        )
+        text = re.sub(r'\s*#\d+\b', '', text).strip()
+
+        # 2) Eşya satın alma / kullanma ise eşya adını KORU, sadece gereksiz 'Eşyası' / 'Mağazadan' fazlalığını kırp
+        low_t = text.lower().replace('\u0307', '')
+        if any(k in low_t for k in ('eşyası alınca', 'eşya satın alınca', 'demirhanede', 'merceği kullanınca', 'totem', 'iksir')):
+            text = re.sub(r'\bEşyası\s+Alınca\b', 'Alınca', text, flags=re.IGNORECASE)
+            text = re.sub(r'^Mağazadan\s+Eşya\s+Satın\s+Alınca$', 'Eşya Alınca', text, flags=re.IGNORECASE)
+            return re.sub(r'\s+', ' ', text).strip()
+
+        # 3) Hedef şampiyon zaten ekranda görünüyorsa, eylem metninin içindeki hedef adını & fazlalıkları temizle
+        if has_target_on_screen or target:
+            tgt_candidates = []
+            if target:
+                disp_tgt = cls.format_champion_display_name(target)
+                tgt_candidates.extend([disp_tgt, target, re.sub(r'[^a-zA-Z0-9ığüşöçİĞÜŞÖÇ]', '', target)])
+            # Metin başında kalan PascalCase hedef adı (örn: 'AurelionSol Üzerinde...')
+            for cand in sorted(set(c for c in tgt_candidates if c and len(c) >= 2), key=len, reverse=True):
+                # 'Düşman <Target> ile ...' / 'Dost <Target> ile ...' / '<Target> Üzerinde ...'
+                pat_c = re.escape(cand)
+                text = re.sub(rf'\b{pat_c}(?:[\'\u2019][a-zığüşöç]+)?\b', '', text, flags=re.IGNORECASE)
+
+            # Konuşan adı da metnin içinde geçmişse temizle
+            if speaker:
+                disp_spk = cls.format_champion_display_name(speaker)
+                for sc in sorted(set(c for c in (disp_spk, speaker) if c and len(c) >= 2), key=len, reverse=True):
+                    text = re.sub(rf'^{re.escape(sc)}\s*[➔→\-•:]+\s*', '', text, flags=re.IGNORECASE)
+
+            text = re.sub(r'\s+', ' ', text).strip(' •-➔→:')
+            low_clean = text.lower().replace('\u0307', '')
+
+            # Temizlenmiş hedef etkileşimlerini kısa, net Türkçe başlıklara eşle
+            if 'kışkırtmasına yanıt' in low_clean or 'kiskirtmasina yanit' in low_clean or 'tauntresponse' in ev:
+                return 'Kışkırtmaya Yanıt'
+            if 'şakasına yanıt' in low_clean or 'sakasina yanit' in low_clean or 'jokeresponse' in ev:
+                return 'Şakaya Yanıt'
+            if 'kışkırt' in low_clean or 'kiskirt' in low_clean or 'taunt' in ev:
+                return 'Kışkırtınca'
+            if 'şaka' in low_clean or 'saka' in low_clean or 'joke' in ev:
+                return 'Şaka Yapınca'
+            if 'asist' in low_clean or 'assist' in ev:
+                return 'Asist Yapınca'
+            if 'katledilince' in low_clean or 'katledince' in low_clean or 'kill' in ev:
+                return 'Katledince'
+            if 'dost' in low_clean or 'ally' in ev:
+                return 'Dost Karşılaşması'
+            if 'ilk karşılaş' in low_clean or 'ilk karsilas' in low_clean or 'firstencounter' in ev or 'kartı görüldüğünde' in low_clean or 'düşman' in low_clean:
+                return 'İlk Karşılaşma'
+            if 'yan yana yürürken' in low_clean:
+                return 'Birlikte Yürürken'
+            if 'üsse dönerken' in low_clean or 'recall' in ev:
+                return 'Birlikte Üsse Dönerken'
+            if 'yetenek' in low_clean or any(k in ev for k in ('spell', 'passive', 'soul')):
+                if 'soul' in ev or 'passive' in ev:
+                    return 'Ruh Çekince' if 'swain' in str(speaker or '').lower() else 'Pasif Yetenek'
+                if re.search(r'(?:^|_)q(?:_|$)|spellq|spell1', ev):
+                    return 'Q Yeteneği'
+                if re.search(r'(?:^|_)w(?:_|$)|spellw|spell2', ev):
+                    return 'W Yeteneği'
+                if re.search(r'(?:^|_)e(?:_|$)|spelle|spell3', ev):
+                    return 'E Yeteneği'
+                if re.search(r'(?:^|_)r(?:_|$)|spellr|spell4|ult', ev):
+                    return 'Ulti Kullanınca'
+                return 'Yetenek Kullanınca'
+            if 'özel etkileşime' in low_clean or 'etkileşim' in low_clean:
+                return 'Özel Etkileşim'
+            if 'saldır' in low_clean or 'attack' in ev:
+                return 'Saldırınca'
+            if 'karşılaş' in low_clean or 'encounter' in ev:
+                return 'Karşılaşma'
+
+            # Artakalan baş/son ekleri temizle ('Üzerinde ', 'ile ', 'Düşman ')
+            text = re.sub(r'^(?:Düşman|Dost)?\s*(?:ile|üzerinde|hakkında)\s+', '', text, flags=re.IGNORECASE).strip()
+            if text:
+                return text
+
+        # 4) Hedefsiz / Genel replik sadeleştirmeleri
+        low_g = text.lower().replace('\u0307', '')
+        # Bölge / Fraksiyon karşılaşmaları (bölge adı ekranda görünmediği için bilgi taşır — kısa tut!)
+        m_fac = re.match(r'^(?:Düşman\s+)?(.+?)\s+Şampiyonu\s+ile\s+(?:İlk\s+)?Karşılaşınca$', text, flags=re.IGNORECASE)
+        if m_fac:
+            return f"{m_fac.group(1).strip()} Karşılaşması"
+        m_fac_ally = re.match(r'^Dost\s+(.+?)\s+Şampiyonu\s+ile\s+(?:İlk\s+)?Karşılaşınca$', text, flags=re.IGNORECASE)
+        if m_fac_ally:
+            return f"Dost {m_fac_ally.group(1).strip()} Karşılaşması"
+        m_fac_kill = re.match(r'^(.+?)\s+Şampiyonu\s+Katledilince$', text, flags=re.IGNORECASE)
+        if m_fac_kill:
+            return f"{m_fac_kill.group(1).strip()} Katledince"
+
+        direct_map = {
+            'ilk kanı akıtınca': 'İlk Kan',
+            'ilk kanı dökünce': 'İlk Kan',
+            'beşte beş atınca': 'Pentakill',
+            'pentakill atınca': 'Pentakill',
+            'dörtte dört atınca': 'Quadrakill',
+            'üçte üç alınca': 'Triplekill',
+            'ikide iki yapınca': 'Doublekill',
+            'katliam yapınca': 'Katliam (Ace)',
+            'katletme serisi yakalayınca': 'Katletme Serisi',
+            'rakibin serisini durdurunca': 'Seri Durdurunca',
+            'düşman şampiyonla ilk karşılaşınca': 'İlk Karşılaşma',
+            'dost şampiyonla ilk karşılaşınca': 'Dost Karşılaşması',
+            'düşman katledince': 'Katledince',
+            'r ulti yeteneğini kullanınca': 'Ulti Kullanınca',
+            'r ulti yeteneğini isabet ettirince': 'Ulti İsabet Edince',
+            'r ulti yeteneğiyle düşman katledince': 'Ulti ile Katledince',
+            'q yeteneğini kullanınca': 'Q Yeteneği',
+            'q yeteneğini isabet ettirince': 'Q İsabet Edince',
+            'q yeteneğiyle düşman katledince': 'Q ile Katledince',
+            'w yeteneğini kullanınca': 'W Yeteneği',
+            'w yeteneğini isabet ettirince': 'W İsabet Edince',
+            'e yeteneğiyle hamle yapınca / atılınca': 'E Yeteneği',
+            'e yeteneğini kullanınca': 'E Yeteneği',
+            'e yeteneğini isabet ettirince': 'E İsabet Edince',
+            'kule veya yapı yıkınca': 'Kule Yıkınca',
+            'kahkaha atarken': 'Kahkaha',
+            'şaka yapınca': 'Şaka',
+            'kışkırtınca': 'Kışkırtma',
+            'mağazadan eşya satın alınca': 'Eşya Alınca',
+        }
+        if low_g in direct_map:
+            return direct_map[low_g]
+
+        return text or 'Özel Replik'
 
     @staticmethod
     def turkish_to_ascii(text: str) -> str:
@@ -1938,6 +2167,21 @@ class DaVinciTimelineExporter:
         parsed_items = []
         registered_images = {}  # splash_path -> img_id
 
+        # Matrix Default düzeni için şeffaf 2560x1440 Hextech Eylem Plakası PNG'si
+        action_badge_id = None
+        if include_action_label:
+            try:
+                badge_dir = os.path.join(os.path.dirname(os.path.abspath(output_path)), "Gorseller")
+                badge_png = cls._prepare_action_badge_png_2560x1440(badge_dir)
+                if badge_png and os.path.exists(badge_png):
+                    action_badge_id = "img_hextech_action_plate"
+                    badge_uri = Path(badge_png).resolve().as_uri()
+                    resources.append(
+                        f'<asset id="{action_badge_id}" name="Hextech_Action_Plate" src="{badge_uri}" start="0s" duration="0s" hasVideo="1" format="r1"/>'
+                    )
+            except Exception as e:
+                print(f"⚠️ Hextech action badge PNG olusturulamadi: {e}")
+
         for idx, file_item in enumerate(sorted_files, start=1):
             if isinstance(file_item, dict):
                 abs_path = os.path.abspath(file_item['audio_path'])
@@ -2013,12 +2257,20 @@ class DaVinciTimelineExporter:
             wrapped_quote = cls.balance_wrap(clean_quote, max_chars=38)
             formatted_quote = escape(wrapped_quote).replace('\n', '&#13;&#10;')
 
-            # Olay / Eylem Şablon Etiketi (Kışkırtınca, Karşılaşınca, Saldırınca vb.)
+            # Olay / Eylem Şablon Etiketi (Sadeleştirilmiş net Türkçe eylem)
             action_label = ""
             if include_action_label:
                 raw_ev = file_item.get('event', '') if isinstance(file_item, dict) else file_name
-                act_type = file_item.get('action_type', '') if isinstance(file_item, dict) else ''
-                action_label = cls.format_event_action_template(raw_ev, act_type)
+                act_type = (file_item.get('action_name') or file_item.get('action_type', '')) if isinstance(file_item, dict) else ''
+                tgt_c = file_item.get('target', '') if isinstance(file_item, dict) else (target_champion or '')
+                raw_lbl = act_type if act_type else cls.format_event_action_template(raw_ev, '')
+                action_label = cls.simplify_action_for_video(
+                    raw_lbl,
+                    raw_event=raw_ev,
+                    speaker=spk_upper or '',
+                    target=tgt_c or '',
+                    has_target_on_screen=bool(tgt_c),
+                )
 
             parsed_items.append({
                 "idx": idx,
@@ -2115,11 +2367,18 @@ class DaVinciTimelineExporter:
                   </title>"""
                     titles_xml.append(t_xml)
 
-                # 2. Olay / Eylem Şablonu (Track V3 / lane 2): Sarı İtalik, Stroke Size 1 (Yazı Kaybolmaz)
-                if include_text and include_action_label and c['action_label']:
+                # 2. Olay / Eylem Şablonu: Arkada Hextech Eylem Plakası (lane 2) + Üstte Eylem Başlığı (lane 3)
+                if include_action_label and c['action_label']:
                     act_label = c['action_label']
+                    if action_badge_id:
+                        badge_xml = f"""
+                  <video name="Hextech_Action_Plate" lane="2" ref="{action_badge_id}" offset="{c_rel_offset_str}" duration="{c_dur_str}" start="0s">
+                    <adjust-transform position="{fcpxml_action_x} {fcpxml_action_y}" scale="{fcpxml_action_zoom} {fcpxml_action_zoom}"/>
+                  </video>"""
+                        actions_xml.append(badge_xml)
+                    act_lane = "3" if action_badge_id else "2"
                     a_xml = f"""
-                  <title name="{escape(act_label)}" lane="2" ref="r_title" offset="{c_rel_offset_str}" duration="{c_dur_str}" start="0s">
+                  <title name="{escape(act_label)}" lane="{act_lane}" ref="r_title" offset="{c_rel_offset_str}" duration="{c_dur_str}" start="0s">
                     <adjust-transform position="{fcpxml_action_x} {fcpxml_action_y}" scale="{fcpxml_action_zoom} {fcpxml_action_zoom}"/>
                     <text>
                       <text-style ref="{style_action_id}">{escape(act_label)}</text-style>
@@ -2968,6 +3227,54 @@ class DaVinciTimelineExporter:
         fname = os.path.splitext(os.path.basename(img_path))[0].lower()
         clean_fname = re.sub(r'[^a-z0-9]', '', fname)
 
+        # Yardımcı: Yerel ONNX yüz dedektörü (ultraface_320.onnx) - gerçek portre yüzü filtresiyle
+        def _run_onnx_portrait_face(path_str: str):
+            root_d = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            onnx_p = os.path.join(root_d, "data", "models", "ultraface_320.onnx")
+            if not os.path.exists(onnx_p):
+                return None
+            try:
+                import onnxruntime as ort
+                import numpy as np
+                from PIL import Image
+                sess = getattr(cls, "_onnx_face_sess", None)
+                if sess is None:
+                    so = ort.SessionOptions()
+                    so.log_severity_level = 3
+                    sess = ort.InferenceSession(onnx_p, sess_options=so, providers=["CPUExecutionProvider"])
+                    cls._onnx_face_sess = sess
+                with Image.open(path_str) as im:
+                    im_rgb = im.convert("RGB").resize((320, 240))
+                    arr = (np.asarray(im_rgb, dtype=np.float32) - 127.0) / 128.0
+                    arr = np.transpose(arr, (2, 0, 1))[np.newaxis, ...]
+                    conf, boxes = sess.run(None, {sess.get_inputs()[0].name: arr})
+                    scores = conf[0, :, 1]
+                    cand_idxs = np.where(scores > 0.58)[0]
+                    if cand_idxs.size == 0:
+                        return None
+                    best_det = None
+                    best_rank = -1.0
+                    for idx in cand_idxs:
+                        sc = float(scores[idx])
+                        bx = boxes[0, idx]
+                        cx = float((bx[0] + bx[2]) * 0.5)
+                        cy = float((bx[1] + bx[3]) * 0.5)
+                        area = float((bx[2] - bx[0]) * (bx[3] - bx[1]))
+                        # Gerçek portre yüzü filtresi (dev omuzluk/canavar false-positive kutularını eler)
+                        is_portrait = (0.003 <= area <= 0.068) and (0.07 <= cy <= 0.44)
+                        rank = sc * (1.0 if is_portrait else 0.25)
+                        if rank > best_rank:
+                            best_rank = rank
+                            best_det = (
+                                sc,
+                                max(0.18, min(0.86, cx)),
+                                max(0.12, min(0.42, cy)),
+                                is_portrait,
+                            )
+                    return best_det
+            except Exception:
+                return None
+
         # 0. Tam dosya adı önbellekte varsa doğrudan dön
         if clean_fname in focus_cache:
             c = focus_cache[clean_fname]
@@ -2978,40 +3285,23 @@ class DaVinciTimelineExporter:
         for champ_key in sorted(cls.CHAMPION_SPLASH_FACE_COORDS.keys(), key=len, reverse=True):
             if champ_key in clean_fname:
                 matched_champ_key = champ_key
-                # Eğer temel kostüm (_0 veya varsayılan / varsaylan) ise doğrudan doğrulanmış kafa koordinatını kullan
+                # Eğer temel kostüm (_0 veya varsayılan / varsaylan) ise:
                 if any(k in clean_fname for k in ('varsayilan', 'varsaylan', 'default')) or '_0' in fname or not re.search(r'_[1-9]\d*', fname):
-                    return cls.CHAMPION_SPLASH_FACE_COORDS[champ_key]
+                    table_fx, table_fy = cls.CHAMPION_SPLASH_FACE_COORDS[champ_key]
+                    # VGU/ASU veya eski/farklı splash art çakışmasını önle:
+                    # ONNX gerçek bir portre yüzünü >=0.88 güvenle farklı bir X noktasında görüyorsa gerçek görsele güven!
+                    det = _run_onnx_portrait_face(img_path)
+                    if det and det[3] and det[0] >= 0.88 and abs(det[1] - table_fx) > 0.10:
+                        cls._save_focus_cache_entry(clean_fname, det[1], det[2])
+                        return (det[1], det[2])
+                    return (table_fx, table_fy)
                 break
 
         # 2. Yerel ONNX yüz/baş dedektörü varsa çalıştır (data/models/ultraface_320.onnx)
-        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        onnx_model_path = os.path.join(root_dir, "data", "models", "ultraface_320.onnx")
-        if os.path.exists(onnx_model_path):
-            try:
-                import onnxruntime as ort
-                import numpy as np
-                from PIL import Image
-                sess = getattr(cls, "_onnx_face_sess", None)
-                if sess is None:
-                    so = ort.SessionOptions()
-                    so.log_severity_level = 3
-                    sess = ort.InferenceSession(onnx_model_path, sess_options=so, providers=["CPUExecutionProvider"])
-                    cls._onnx_face_sess = sess
-                with Image.open(img_path) as im:
-                    im_rgb = im.convert("RGB").resize((320, 240))
-                    arr = (np.asarray(im_rgb, dtype=np.float32) - 127.0) / 128.0
-                    arr = np.transpose(arr, (2, 0, 1))[np.newaxis, ...]
-                    conf, boxes = sess.run(None, {sess.get_inputs()[0].name: arr})
-                    scores = conf[0, :, 1]
-                    best_idx = int(np.argmax(scores))
-                    if scores[best_idx] > 0.58:
-                        bx = boxes[0, best_idx]
-                        fx = max(0.18, min(0.86, float((bx[0] + bx[2]) * 0.5)))
-                        fy = max(0.12, min(0.42, float((bx[1] + bx[3]) * 0.5)))
-                        cls._save_focus_cache_entry(clean_fname, fx, fy)
-                        return (fx, fy)
-            except Exception:
-                pass
+        det = _run_onnx_portrait_face(img_path)
+        if det and (det[3] or det[0] >= 0.72):
+            cls._save_focus_cache_entry(clean_fname, det[1], det[2])
+            return (det[1], det[2])
 
         # 3. 2D Gövde-Çapalı Baş/Yüz Saliency Dedektörü (NumPy + PIL)
         # LoL Splash Art'larda karakterlerin %80'i sağ yarıda (0.58..0.78) yer aldığı için sağ-merkez önceliğiyle tarar
@@ -3074,44 +3364,655 @@ class DaVinciTimelineExporter:
         return fx
 
     @classmethod
-    def _prepare_split_scene_2560x1440(cls, left_img_path: str, right_img_path: str = None, out_dir: str = None, compact_bar: bool = False) -> str:
+    def _draw_hextech_panel(
+        cls,
+        canvas_rgba,
+        x0: int,
+        y0: int,
+        x1: int,
+        y1: int,
+        chamfer: int = 28,
+        accent_primary: tuple = (220, 176, 90),
+        accent_bright: tuple = (252, 238, 198),
+        accent_dark: tuple = (134, 98, 40),
+        glow_rgb: tuple = (64, 224, 242),
+        frosted: bool = True,
+        show_wings: bool = True,
+        show_top_crest: bool = True,
+        show_bottom_crest: bool = True,
+        wing_extent: int = 76,
+        glass_opacity: int = 212,
+    ):
+        """
+        League of Legends / Runeterra Hextech estetiğinde çok katmanlı, 2x supersampled anti-aliased
+        pahlı (chamfered) cam + metalik altın çerçeveli UI eylem/replik plakası çizer.
+        """
+        from PIL import Image, ImageDraw, ImageFilter
+        import numpy as np
+
+        w = x1 - x0
+        h = y1 - y0
+        c = min(int(chamfer), w // 4, h // 2 - 2)
+        pad_x = max(wing_extent + 36, 60)
+        pad_y = 48
+        cw, ch = canvas_rgba.size
+
+        rx0 = max(0, x0 - pad_x)
+        ry0 = max(0, y0 - pad_y)
+        rx1 = min(cw, x1 + pad_x)
+        ry1 = min(ch, y1 + pad_y)
+        rw, rh = rx1 - rx0, ry1 - ry0
+
+        # Lokal koordinatlar
+        lx0, ly0 = x0 - rx0, y0 - ry0
+        lx1, ly1 = x1 - rx0, y1 - ry0
+        lcx, lcy = (lx0 + lx1) / 2.0, (ly0 + ly1) / 2.0
+
+        def _oct_pts(ax0, ay0, ax1, ay1, ac, scale=1):
+            return [
+                ((ax0 + ac) * scale, ay0 * scale),
+                ((ax1 - ac) * scale, ay0 * scale),
+                (ax1 * scale, (ay0 + ac) * scale),
+                (ax1 * scale, (ay1 - ac) * scale),
+                ((ax1 - ac) * scale, ay1 * scale),
+                ((ax0 + ac) * scale, ay1 * scale),
+                (ax0 * scale, (ay1 - ac) * scale),
+                (ax0 * scale, (ay0 + ac) * scale),
+            ]
+
+        S = 2  # 2x supersampling: jilet gibi keskin eğimli köşeler
+        overlay = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
+
+        # 1) Yumuşak 3D Yükselti Gölgesi (Drop Shadow) + Hafif Dış Aura
+        sh_mask = Image.new("L", (rw, rh), 0)
+        ImageDraw.Draw(sh_mask).polygon(_oct_pts(lx0 - 3, ly0 + 6, lx1 + 3, ly1 + 12, c + 2, 1), fill=185)
+        sh_mask = sh_mask.filter(ImageFilter.GaussianBlur(radius=18))
+        sh_layer = Image.new("RGBA", (rw, rh), (2, 5, 12, 255))
+        sh_layer.putalpha(sh_mask)
+        overlay = Image.alpha_composite(overlay, sh_layer)
+
+        # Dış yumuşak tema parıltısı (Outer glow)
+        og_mask = Image.new("L", (rw, rh), 0)
+        ImageDraw.Draw(og_mask).polygon(_oct_pts(lx0 - 1, ly0 - 1, lx1 + 1, ly1 + 1, c + 1, 1), outline=55, width=4)
+        og_mask = og_mask.filter(ImageFilter.GaussianBlur(radius=12))
+        og_layer = Image.new("RGBA", (rw, rh), (*glow_rgb, 255))
+        og_layer.putalpha(og_mask)
+        overlay = Image.alpha_composite(overlay, og_layer)
+
+        # 2) Pahlı İç Cam Dolgu Maskesi (2x supersampled)
+        inner_mask_hi = Image.new("L", (rw * S, rh * S), 0)
+        ImageDraw.Draw(inner_mask_hi).polygon(_oct_pts(lx0, ly0, lx1, ly1, c, S), fill=255)
+        inner_mask = inner_mask_hi.resize((rw, rh), Image.Resampling.LANCZOS)
+
+        # Buzlu Cam (Frosted Glass) arka plan bulanıklaştırma
+        if frosted:
+            bg_crop = canvas_rgba.crop((rx0, ry0, rx1, ry1)).convert("RGBA")
+            blurred = bg_crop.filter(ImageFilter.GaussianBlur(radius=26))
+            blurred.putalpha(inner_mask)
+            overlay = Image.alpha_composite(overlay, blurred)
+
+        # Derin Obsidian-Lacivert Cam Gradyanı + Üst Işık Yansıması + Merkez Aura (NumPy)
+        yy = np.linspace(0.0, 1.0, max(1, h), dtype=np.float32)[:, None]
+        xx = np.linspace(-1.0, 1.0, max(1, w), dtype=np.float32)[None, :]
+
+        # Dikey derinlik: üstte hafif koyu safir, altta derin obsidyen
+        r_g = 15.0 * (1.0 - yy) + 5.0 * yy
+        g_g = 25.0 * (1.0 - yy) + 9.0 * yy
+        b_g = 46.0 * (1.0 - yy) + 18.0 * yy
+
+        # Üst merkezden aşağı yayılan yumuşak tema aurası
+        dist_top = np.sqrt((xx * 1.15) ** 2 + ((yy * 1.65) ** 2))
+        aura = np.clip(1.0 - dist_top, 0.0, 1.0) ** 2.2
+        r_g = r_g + aura * glow_rgb[0] * 0.22
+        g_g = g_g + aura * glow_rgb[1] * 0.22
+        b_g = b_g + aura * glow_rgb[2] * 0.22
+
+        # Üst %38 cam parıltısı (subtle glass specular highlight)
+        sheen = np.clip(1.0 - yy / 0.42, 0.0, 1.0) ** 2.0 * (1.0 - 0.35 * (xx ** 2))
+        r_g = np.clip(r_g + sheen * 28.0, 0, 255)
+        g_g = np.clip(g_g + sheen * 32.0, 0, 255)
+        b_g = np.clip(b_g + sheen * 42.0, 0, 255)
+
+        # Kenarlara doğru hafif iç vinyet (daha zengin 3D derinlik)
+        edge_darken = 1.0 - 0.14 * (xx ** 4)
+        r_g = np.clip(r_g * edge_darken, 0, 255).astype(np.uint8)
+        g_g = np.clip(g_g * edge_darken, 0, 255).astype(np.uint8)
+        b_g = np.clip(b_g * edge_darken, 0, 255).astype(np.uint8)
+        a_g = np.full((h, w), int(glass_opacity), dtype=np.uint8)
+
+        glass_rgba = np.dstack([
+            np.broadcast_to(r_g, (h, w)),
+            np.broadcast_to(g_g, (h, w)),
+            np.broadcast_to(b_g, (h, w)),
+            a_g,
+        ])
+        glass_full = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
+        glass_full.paste(Image.fromarray(glass_rgba, "RGBA"), (lx0, ly0))
+        # Maskeyi glass alfa ile çarp
+        g_arr = np.array(glass_full, dtype=np.uint16)
+        m_arr = np.array(inner_mask, dtype=np.uint16)
+        g_arr[:, :, 3] = (g_arr[:, :, 3] * m_arr) // 255
+        overlay = Image.alpha_composite(overlay, Image.fromarray(g_arr.astype(np.uint8), "RGBA"))
+
+        # 3) Metalik Altın Gradyan Dokusu (Simetrik: Bronz -> Hextech Altın -> Şampanya Parıltı -> Altın -> Bronz)
+        tx = np.abs(np.linspace(-1.0, 1.0, rw, dtype=np.float32))[None, :]
+        ty = np.linspace(0.0, 1.0, rh, dtype=np.float32)[:, None]
+        # Merkezden kenara parıltı profili
+        t_center = np.clip(1.0 - tx, 0.0, 1.0)
+        # Üst kenar biraz daha parlak, alt kenar biraz daha sıcak bronz
+        t_vert = 1.0 - 0.28 * ty
+        # 2 kademeli renk geçişi: dark -> primary -> bright
+        mid_w = np.clip(t_center * 1.45, 0.0, 1.0)
+        hi_w = np.clip((t_center - 0.45) / 0.55, 0.0, 1.0) ** 1.6
+        metal_r = (accent_dark[0] * (1.0 - mid_w) + accent_primary[0] * mid_w) * (1.0 - hi_w) + accent_bright[0] * hi_w
+        metal_g = (accent_dark[1] * (1.0 - mid_w) + accent_primary[1] * mid_w) * (1.0 - hi_w) + accent_bright[1] * hi_w
+        metal_b = (accent_dark[2] * (1.0 - mid_w) + accent_primary[2] * mid_w) * (1.0 - hi_w) + accent_bright[2] * hi_w
+        metal_rgb = np.dstack([
+            np.clip(metal_r * t_vert, 0, 255).astype(np.uint8),
+            np.clip(metal_g * t_vert, 0, 255).astype(np.uint8),
+            np.clip(metal_b * t_vert, 0, 255).astype(np.uint8),
+        ])
+        metal_img = Image.fromarray(np.broadcast_to(metal_rgb, (rh, rw, 3)).copy(), "RGB")
+
+        # 4) Vektörel Hextech Çerçeve + İç Filigran + Köşe Klipsleri (2x Supersampled Maske)
+        frame_hi = Image.new("L", (rw * S, rh * S), 0)
+        fd = ImageDraw.Draw(frame_hi)
+
+        # Ana dış metalik çerçeve (3px -> 2x'te 6px)
+        outer_pts = _oct_pts(lx0, ly0, lx1, ly1, c, S)
+        fd.polygon(outer_pts, outline=255, width=3 * S)
+
+        # İnce iç filigran çerçeve (7px içeride, 1.5px kalınlık, zarif yarı şeffaf altın)
+        inset = max(6, min(9, h // 12))
+        ic = max(6, c - int(inset * 0.65))
+        inner_pts = _oct_pts(lx0 + inset, ly0 + inset, lx1 - inset, ly1 - inset, ic, S)
+        fd.polygon(inner_pts, outline=125, width=max(2, int(1.3 * S)))
+
+        # Köşe Hextech Pirinç Klipsleri (4 pahlı köşede zarif rafine L-vurgu)
+        tick = max(18, min(38, c + 10))
+        corner_strokes = [
+            # Sol üst
+            [((lx0 + c + tick) * S, ly0 * S), ((lx0 + c) * S, ly0 * S), (lx0 * S, (ly0 + c) * S), (lx0 * S, (ly0 + c + min(14, h // 6)) * S)],
+            # Sağ üst
+            [((lx1 - c - tick) * S, ly0 * S), ((lx1 - c) * S, ly0 * S), (lx1 * S, (ly0 + c) * S), (lx1 * S, (ly0 + c + min(14, h // 6)) * S)],
+            # Sol alt
+            [((lx0 + c + tick) * S, ly1 * S), ((lx0 + c) * S, ly1 * S), (lx0 * S, (ly1 - c) * S), (lx0 * S, (ly1 - c - min(14, h // 6)) * S)],
+            # Sağ alt
+            [((lx1 - c - tick) * S, ly1 * S), ((lx1 - c) * S, ly1 * S), (lx1 * S, (ly1 - c) * S), (lx1 * S, (ly1 - c - min(14, h // 6)) * S)],
+        ]
+        for pts in corner_strokes:
+            fd.line(pts, fill=255, width=int(3.6 * S), joint="curve")
+
+        # Yan Hextech Kanat Braketi (Chevron / Mızrak Uçları)
+        if show_wings:
+            cy_s = int(round(lcy * S))
+            chev_h = max(14, min(28, h // 4)) * S
+            chev_w = max(12, min(20, c // 2 + 4)) * S
+            # Sol kanat braketi
+            lx0_s = int(lx0 * S)
+            fd.line(
+                [(lx0_s + 4 * S, cy_s - chev_h), (lx0_s - chev_w, cy_s), (lx0_s + 4 * S, cy_s + chev_h)],
+                fill=245,
+                width=int(3.2 * S),
+                joint="curve",
+            )
+            # Sağ kanat braketi
+            lx1_s = int(lx1 * S)
+            fd.line(
+                [(lx1_s - 4 * S, cy_s - chev_h), (lx1_s + chev_w, cy_s), (lx1_s - 4 * S, cy_s + chev_h)],
+                fill=245,
+                width=int(3.2 * S),
+                joint="curve",
+            )
+
+        frame_mask = frame_hi.resize((rw, rh), Image.Resampling.LANCZOS)
+        frame_layer = metal_img.copy().convert("RGBA")
+        frame_layer.putalpha(frame_mask)
+        overlay = Image.alpha_composite(overlay, frame_layer)
+
+        # 5) Sol & Sağ Uzanan Sönümlü Metalik Enerji Kanatları + Elmas Mücevherler
+        if show_wings:
+            rail_layer = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
+            rail_arr = np.zeros((rh, rw, 4), dtype=np.uint8)
+            cy_i = int(round(lcy))
+            chev_tip = max(12, min(20, c // 2 + 4))
+
+            # Sol ve sağ dışa doğru sönümlenen yatay Hextech hatları
+            for side in (-1, 1):
+                start_x = (lx0 - chev_tip - 2) if side == -1 else (lx1 + chev_tip + 2)
+                for step in range(wing_extent):
+                    px = start_x + side * step
+                    if 0 <= px < rw:
+                        frac = 1.0 - (step / float(max(1, wing_extent)))
+                        a_main = int(230 * (frac ** 1.6))
+                        a_glow = int(90 * (frac ** 2.0))
+                        # Ana ince altın çizgi (2px)
+                        for dy in (-1, 0):
+                            if 0 <= cy_i + dy < rh:
+                                rail_arr[cy_i + dy, px, 0] = int(accent_bright[0] * frac + accent_primary[0] * (1 - frac))
+                                rail_arr[cy_i + dy, px, 1] = int(accent_bright[1] * frac + accent_primary[1] * (1 - frac))
+                                rail_arr[cy_i + dy, px, 2] = int(accent_bright[2] * frac + accent_primary[2] * (1 - frac))
+                                rail_arr[cy_i + dy, px, 3] = a_main
+                        # Alt/üst ince parlama
+                        for dy in (-2, 1):
+                            if 0 <= cy_i + dy < rh:
+                                rail_arr[cy_i + dy, px, 0] = glow_rgb[0]
+                                rail_arr[cy_i + dy, px, 1] = glow_rgb[1]
+                                rail_arr[cy_i + dy, px, 2] = glow_rgb[2]
+                                rail_arr[cy_i + dy, px, 3] = a_glow
+
+            rail_layer = Image.fromarray(rail_arr, "RGBA")
+            overlay = Image.alpha_composite(overlay, rail_layer)
+
+            # Sol & Sağ Elmas Mücevherler (◆)
+            gem_r = max(7, min(11, h // 14))
+            gem_hi = Image.new("RGBA", (rw * S, rh * S), (0, 0, 0, 0))
+            gd = ImageDraw.Draw(gem_hi)
+            for gx in (lx0, lx1):
+                gxs, gys, grs = int(gx * S), int(round(lcy * S)), gem_r * S
+                # Dış altın elmas
+                gd.polygon(
+                    [(gxs, gys - grs), (gxs + grs, gys), (gxs, gys + grs), (gxs - grs, gys)],
+                    fill=(*accent_bright, 255),
+                    outline=(*accent_dark, 255),
+                )
+                # İç tema mücevheri
+                irs = max(3, int(grs * 0.56))
+                gd.polygon(
+                    [(gxs, gys - irs), (gxs + irs, gys), (gxs, gys + irs), (gxs - irs, gys)],
+                    fill=(*glow_rgb, 255),
+                )
+                # Parlak beyaz çekirdek
+                crs = max(2, int(grs * 0.24))
+                gd.polygon(
+                    [(gxs, gys - crs), (gxs + crs, gys), (gxs, gys + crs), (gxs - crs, gys)],
+                    fill=(255, 255, 255, 240),
+                )
+
+            # Elmasların yumuşak neon parıltısı
+            gem_glow = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
+            ggd = ImageDraw.Draw(gem_glow)
+            for gx in (lx0, lx1):
+                ggd.ellipse([(gx - gem_r * 2, lcy - gem_r * 2), (gx + gem_r * 2, lcy + gem_r * 2)], fill=(*glow_rgb, 110))
+            gem_glow = gem_glow.filter(ImageFilter.GaussianBlur(radius=9))
+            overlay = Image.alpha_composite(overlay, gem_glow)
+            overlay = Image.alpha_composite(overlay, gem_hi.resize((rw, rh), Image.Resampling.LANCZOS))
+
+        # 6) Üst & Alt Merkez Hextech Elmas Arması + Işık Huzmesi
+        def _draw_center_crest(cx_f, cy_f, size_px, beam_half_w):
+            nonlocal overlay
+            # Yatay sönümlü parlak şampanya ışık şeridi
+            beam_arr = np.zeros((rh, rw, 4), dtype=np.uint8)
+            cy_i = int(round(cy_f))
+            cx_i = int(round(cx_f))
+            bx_s = max(0, cx_i - beam_half_w)
+            bx_e = min(rw, cx_i + beam_half_w)
+            if bx_e > bx_s and 1 <= cy_i < rh - 1:
+                xs = np.arange(bx_s, bx_e, dtype=np.float32)
+                dist = np.abs(xs - cx_f) / float(max(1, beam_half_w))
+                prof = np.clip(1.0 - dist, 0.0, 1.0) ** 2.2
+                beam_arr[cy_i, bx_s:bx_e, 0] = accent_bright[0]
+                beam_arr[cy_i, bx_s:bx_e, 1] = accent_bright[1]
+                beam_arr[cy_i, bx_s:bx_e, 2] = accent_bright[2]
+                beam_arr[cy_i, bx_s:bx_e, 3] = (prof * 245).astype(np.uint8)
+                for dy in (-1, 1):
+                    beam_arr[cy_i + dy, bx_s:bx_e, 0] = accent_primary[0]
+                    beam_arr[cy_i + dy, bx_s:bx_e, 1] = accent_primary[1]
+                    beam_arr[cy_i + dy, bx_s:bx_e, 2] = accent_primary[2]
+                    beam_arr[cy_i + dy, bx_s:bx_e, 3] = (prof * 135).astype(np.uint8)
+            overlay = Image.alpha_composite(overlay, Image.fromarray(beam_arr, "RGBA"))
+
+            # Yumuşak hale
+            halo = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
+            ImageDraw.Draw(halo).ellipse(
+                [(cx_f - size_px * 2.2, cy_f - size_px * 1.4), (cx_f + size_px * 2.2, cy_f + size_px * 1.4)],
+                fill=(*accent_bright, 95),
+            )
+            halo = halo.filter(ImageFilter.GaussianBlur(radius=8))
+            overlay = Image.alpha_composite(overlay, halo)
+
+            # Keskin 2x elmas arma
+            cr_hi = Image.new("RGBA", (rw * S, rh * S), (0, 0, 0, 0))
+            cd = ImageDraw.Draw(cr_hi)
+            cxs, cys = int(round(cx_f * S)), int(round(cy_f * S))
+            rx_s, ry_s = int(size_px * 1.45 * S), int(size_px * 0.95 * S)
+            # Koyu dış kenarlık + altın dolgu
+            cd.polygon(
+                [(cxs, cys - ry_s - 2), (cxs + rx_s + 3, cys), (cxs, cys + ry_s + 2), (cxs - rx_s - 3, cys)],
+                fill=(10, 16, 28, 235),
+            )
+            cd.polygon(
+                [(cxs, cys - ry_s), (cxs + rx_s, cys), (cxs, cys + ry_s), (cxs - rx_s, cys)],
+                fill=(*accent_bright, 255),
+            )
+            irx, iry = max(3, int(rx_s * 0.52)), max(3, int(ry_s * 0.52))
+            cd.polygon(
+                [(cxs, cys - iry), (cxs + irx, cys), (cxs, cys + iry), (cxs - irx, cys)],
+                fill=(*glow_rgb, 255),
+            )
+            overlay = Image.alpha_composite(overlay, cr_hi.resize((rw, rh), Image.Resampling.LANCZOS))
+
+        if show_top_crest:
+            _draw_center_crest(lcx, ly0, max(8, min(12, h // 14)), min(260, w // 3))
+        if show_bottom_crest:
+            _draw_center_crest(lcx, ly1, max(6, min(9, h // 18)), min(170, w // 4))
+
+        # Ana tuvale kompozitle
+        region = canvas_rgba.crop((rx0, ry0, rx1, ry1)).convert("RGBA")
+        merged = Image.alpha_composite(region, overlay)
+        canvas_rgba.paste(merged, (rx0, ry0))
+        return canvas_rgba
+
+    @classmethod
+    def _draw_hextech_vertical_divider(
+        cls,
+        canvas_rgba,
+        x_center: int,
+        y_top: int,
+        y_bottom: int,
+        accent_primary: tuple = (206, 162, 78),
+        accent_bright: tuple = (248, 232, 188),
+        glow_rgb: tuple = (245, 200, 82),
+        ornament_ys: list = None,
+    ):
+        """Split veya Versus sahneleri için metalik altın Hextech dikey ayırıcı ışık sütunu."""
+        from PIL import Image, ImageDraw, ImageFilter
+        import numpy as np
+
+        cw, ch = canvas_rgba.size
+        y0 = max(0, int(y_top))
+        y1 = min(ch, int(y_bottom))
+        if y1 <= y0:
+            return canvas_rgba
+
+        strip_half = 24
+        rx0 = max(0, x_center - strip_half)
+        rx1 = min(cw, x_center + strip_half)
+        rw = rx1 - rx0
+        rh = y1 - y0
+        cx_local = x_center - rx0
+
+        # Dikey sönümleme profili (üst ve alt uçlarda zarifçe incelir/sönümlenir)
+        ys = np.linspace(0.0, 1.0, rh, dtype=np.float32)[:, None]
+        fade_top = np.clip(ys / 0.08, 0.0, 1.0)
+        fade_bot = np.clip((1.0 - ys) / 0.10, 0.0, 1.0)
+        v_prof = np.minimum(fade_top, fade_bot)
+
+        arr = np.zeros((rh, rw, 4), dtype=np.uint8)
+        xs = np.arange(rw, dtype=np.float32)[None, :]
+        dx = np.abs(xs - cx_local)
+
+        # Koyu ayırıcı gölge kılıfı (iki splash art arasında temiz ayrım)
+        shadow_a = np.clip(1.0 - dx / 11.0, 0.0, 1.0) ** 1.8 * 175.0 * v_prof
+        arr[:, :, 0] = 6
+        arr[:, :, 1] = 10
+        arr[:, :, 2] = 18
+        arr[:, :, 3] = shadow_a.astype(np.uint8)
+
+        # Merkez parlak altın çizgi (3px)
+        line_layer = np.zeros((rh, rw, 4), dtype=np.uint8)
+        core = np.clip(1.0 - dx / 2.2, 0.0, 1.0)
+        line_a = (core * 240.0 * v_prof).astype(np.uint8)
+        shimmer = 0.55 + 0.45 * np.sin(ys * np.pi)
+        line_layer[:, :, 0] = np.clip(accent_primary[0] * (1 - shimmer) + accent_bright[0] * shimmer, 0, 255).astype(np.uint8)
+        line_layer[:, :, 1] = np.clip(accent_primary[1] * (1 - shimmer) + accent_bright[1] * shimmer, 0, 255).astype(np.uint8)
+        line_layer[:, :, 2] = np.clip(accent_primary[2] * (1 - shimmer) + accent_bright[2] * shimmer, 0, 255).astype(np.uint8)
+        line_layer[:, :, 3] = line_a
+
+        strip = Image.alpha_composite(Image.fromarray(arr, "RGBA"), Image.fromarray(line_layer, "RGBA"))
+
+        # Dekoratif elmas düğümler
+        if ornament_ys:
+            S = 2
+            orn_hi = Image.new("RGBA", (rw * S, rh * S), (0, 0, 0, 0))
+            od = ImageDraw.Draw(orn_hi)
+            glow_img = Image.new("RGBA", (rw, rh), (0, 0, 0, 0))
+            gd = ImageDraw.Draw(glow_img)
+            for oy in ornament_ys:
+                ly = oy - y0
+                if 10 <= ly <= rh - 10:
+                    gd.ellipse([(cx_local - 14, ly - 14), (cx_local + 14, ly + 14)], fill=(*glow_rgb, 115))
+                    cxs, cys = int(cx_local * S), int(ly * S)
+                    r_out, r_in = 10 * S, 5 * S
+                    od.polygon([(cxs, cys - r_out - 2), (cxs + r_out + 2, cys), (cxs, cys + r_out + 2), (cxs - r_out - 2, cys)], fill=(8, 12, 22, 240))
+                    od.polygon([(cxs, cys - r_out), (cxs + r_out, cys), (cxs, cys + r_out), (cxs - r_out, cys)], fill=(*accent_bright, 255))
+                    od.polygon([(cxs, cys - r_in), (cxs + r_in, cys), (cxs, cys + r_in), (cxs - r_in, cys)], fill=(*glow_rgb, 255))
+            glow_img = glow_img.filter(ImageFilter.GaussianBlur(radius=6))
+            strip = Image.alpha_composite(strip, glow_img)
+            strip = Image.alpha_composite(strip, orn_hi.resize((rw, rh), Image.Resampling.LANCZOS))
+
+        region = canvas_rgba.crop((rx0, y0, rx1, y1)).convert("RGBA")
+        canvas_rgba.paste(Image.alpha_composite(region, strip), (rx0, y0))
+        return canvas_rgba
+
+    @classmethod
+    def _prepare_action_badge_png_2560x1440(cls, out_dir: str) -> str:
+        """
+        matrix_default düzeni için 2560x1440 tam şeffaf tuvalin tam merkezinde (1280, 720)
+        yer alan Hextech eylem plakası PNG'si üretir. DaVinci <adjust-transform> ile
+        eylem <title> klibiyle birebir aynı konuma ve ölçeğe oturur.
+        """
+        from PIL import Image
+
+        os.makedirs(out_dir, exist_ok=True)
+        out_path = os.path.join(out_dir, "hextech_action_plate_v6_2560x1440.png")
+        if os.path.exists(out_path) and os.path.getsize(out_path) > 8000:
+            return out_path
+
+        canvas = Image.new("RGBA", (2560, 1440), (0, 0, 0, 0))
+        # Merkezde 1220x210px şık Hextech eylem plakası (scale=0.64 ile ekranda ~780x134px görünür)
+        cls._draw_hextech_panel(
+            canvas,
+            x0=670,
+            y0=615,
+            x1=1890,
+            y1=825,
+            chamfer=30,
+            glow_rgb=(245, 200, 82),
+            frosted=False,
+            show_wings=True,
+            show_top_crest=True,
+            show_bottom_crest=True,
+            wing_extent=88,
+            glass_opacity=228,
+        )
+        canvas.save(out_path, "PNG")
+        return out_path
+
+    _SPLIT_LAYOUT_CACHE = None
+
+    @classmethod
+    def _load_split_layout_cache(cls) -> dict:
+        if cls._SPLIT_LAYOUT_CACHE is not None:
+            return cls._SPLIT_LAYOUT_CACHE
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cache_file = os.path.join(root_dir, "cache", "split_scene_layouts.json")
+        data = {}
+        if os.path.exists(cache_file):
+            try:
+                with open(cache_file, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                    if isinstance(raw, dict):
+                        data = raw
+            except Exception:
+                pass
+        cls._SPLIT_LAYOUT_CACHE = data
+        return data
+
+    @classmethod
+    def _save_split_layout_entry(cls, key: str, layout: dict):
+        cache = cls._load_split_layout_cache()
+        cache[key] = layout
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cache_file = os.path.join(root_dir, "cache", "split_scene_layouts.json")
+        try:
+            os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+            with open(cache_file, "w", encoding="utf-8") as f:
+                json.dump(cache, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _calc_nameplate_width(label_upper: str) -> int:
+        n = len(str(label_upper or "").strip())
+        return int(min(560, max(340, 145 + n * 26)))
+
+    @classmethod
+    def _select_smart_nameplate_pos(
+        cls,
+        half_img,
+        side: str,
+        face_xy: tuple,
+        plate_w: int,
+        plate_h: int = 66,
+        bottom_safe_y: int = 1130,
+    ) -> tuple:
+        """
+        Global Yüz & Detay Farkındalıklı Dinamik İsim Plakası Konumlandırıcı:
+        Her şampiyonun (Swain, Aurelion Sol, Galio, Darius, Yasuo, Ahri vb.) kırpılmış 1280x1440
+        yarı görselindeki yüz/kafa koordinatını + görsel yoğunluk (edge/saliency) haritasını analiz ederek
+        isim plakasının ASLA karakterin yüzüne, alnına veya boynuzlarına binmediği en temiz yuvayı seçer.
+        Dönüş: (global_cx, global_cy, slot_id)
+        """
+        from PIL import Image, ImageFilter
+        import numpy as np
+
+        half_w, half_h = 1280, 1440
+        fx_px, fy_px = float(face_xy[0]), float(face_xy[1])
+
+        # Kafa / yüz / saç / boynuz koruma bölgesi
+        hx0 = fx_px - 225.0
+        hx1 = fx_px + 225.0
+        hy0 = max(0.0, fy_px - 215.0)
+        hy1 = fy_px + 185.0
+
+        # 128x144 detay / saliency haritası (boş gökyüzü/gölge düşük skor, karakter/boynuz/zırh yüksek skor)
+        thumb = half_img.resize((128, 144), Image.Resampling.BILINEAR)
+        gray = thumb.convert("L")
+        edges = np.asarray(gray.filter(ImageFilter.FIND_EDGES), dtype=np.float32)
+        lum = np.asarray(gray, dtype=np.float32)
+        # Parlak yoğun objeler ve keskin kenarlar busyness'ı artırır
+        saliency = edges * 1.15 + np.clip(lum - 45.0, 0.0, 210.0) * 0.16
+
+        edge_margin = 52
+        div_margin = 58
+        top_cy = 68
+        half_pw = plate_w / 2.0
+        half_ph = plate_h / 2.0
+
+        if side == "left":
+            outer_cx = int(round(edge_margin + half_pw))
+            inner_cx = int(round(half_w - div_margin - half_pw))
+        else:
+            outer_cx = int(round(half_w - edge_margin - half_pw))
+            inner_cx = int(round(div_margin + half_pw))
+
+        candidates = [
+            ("TC", 640, top_cy, 0.0),
+            ("TO", outer_cx, top_cy, 5.0),
+            ("TI", inner_cx, top_cy, 14.0),
+            ("LO", outer_cx, bottom_safe_y, 20.0),
+            ("LC", 640, bottom_safe_y, 26.0),
+        ]
+
+        best_score = 1e9
+        best_choice = (640, top_cy, "TC")
+
+        plate_area = float(max(1, plate_w * plate_h))
+        for slot_id, cx, cy, bias in candidates:
+            px0 = max(0.0, cx - half_pw)
+            py0 = max(0.0, cy - half_ph)
+            px1 = min(float(half_w), cx + half_pw)
+            py1 = min(float(half_h), cy + half_ph)
+
+            # 1) Yüz/Kafa çakışma cezası
+            ix0 = max(px0, hx0)
+            iy0 = max(py0, hy0)
+            ix1 = min(px1, hx1)
+            iy1 = min(py1, hy1)
+            overlap_area = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+            overlap_ratio = overlap_area / plate_area
+            head_penalty = (420.0 + 1400.0 * overlap_ratio) if overlap_area > 0.0 else 0.0
+
+            # 2) Görsel karmaşıklık / obje çakışma skoru (boynuz, kafa tacı, parlak efektlerden kaçın)
+            sx0 = max(0, min(127, int(px0 / 10.0)))
+            sy0 = max(0, min(143, int(py0 / 10.0)))
+            sx1 = max(sx0 + 1, min(128, int(round(px1 / 10.0))))
+            sy1 = max(sy0 + 1, min(144, int(round(py1 / 10.0))))
+            busy_score = float(np.mean(saliency[sy0:sy1, sx0:sx1]))
+
+            total_cost = head_penalty + busy_score + bias
+            if total_cost < best_score:
+                best_score = total_cost
+                best_choice = (cx, cy, slot_id)
+
+        gx = best_choice[0] if side == "left" else (half_w + best_choice[0])
+        gy = best_choice[1]
+        return (int(gx), int(gy), best_choice[2])
+
+    @classmethod
+    def _prepare_split_scene_2560x1440(
+        cls,
+        left_img_path: str,
+        right_img_path: str = None,
+        out_dir: str = None,
+        compact_bar: bool = False,
+        show_bottom_bar: bool = True,
+        show_top_nameplates: bool = True,
+        left_label: str = "",
+        right_label: str = "",
+        return_layout: bool = False,
+    ):
         """
         DaVinci Resolve'da 1 piksel bile siyah bar veya en-boy eşleme (transform) hatası oluşmasını engellemek için:
         Sol Konuşmacı ve Sağ Hedef karakteri doğrudan 2560x1440 yekpare tuvalde birleştirir.
-        - Sol %50 (X: 0..1280): Sol görsel karakterin YÜZÜNE (fx, fy) odaklanarak yerleştirilir.
-        - Sağ %50 (X: 1280..2560): Sağ görsel karakterin YÜZÜNE (fx, fy) odaklanarak yerleştirilir.
-          (Eğer sağ görsel yoksa sol görsel tam 2560x1440 ekranı kaplar)
-        - Ortada (X: 1279..1281): 2px şık ayırıcı çizgi.
-        - Alt kısımda daha kibar ve kompakt Frosted Glass (GaussianBlur) yarı saydam koyu cam şeridi.
+        - Sol %50 (X: 0..1280) ve Sağ %50 (X: 1280..2560): Karakterin yüzüne (fx, fy) odaklanarak yerleştirilir.
+        - Dinamik Yüzden Kaçan İsim Plakaları: Her karakterin kafa/boynuz konumunu ve görsel yoğunluğunu analiz edip
+          isim plakasını yüzü KAPATMAYAN en temiz konuma (Üst-Orta, Üst-Köşe veya Alt-Güvenli) otomatik yerleştirir.
+        - Alt HUD: Kompakt eylem modunda zarif 1120px Hextech eylem plakası, altyazılı modda 1840px Hextech HUD.
         """
+        default_layout = {
+            "left_np_xy": [640, 68],
+            "right_np_xy": [1920, 68],
+            "left_np_w": 420,
+            "right_np_w": 420,
+            "bottom_cy": 1281 if compact_bar else 1260,
+        }
         if not left_img_path or not os.path.exists(left_img_path):
-            return left_img_path
+            return (left_img_path, default_layout) if return_layout else left_img_path
         try:
-            from PIL import Image, ImageFilter, ImageEnhance, ImageDraw
+            from PIL import Image
+            import numpy as np
+
             target_dir = out_dir or os.path.dirname(os.path.abspath(left_img_path))
             stem_l = os.path.splitext(os.path.basename(left_img_path))[0]
             stem_r = os.path.splitext(os.path.basename(right_img_path))[0] if right_img_path else "SOLO"
-            bar_tag = "c2" if compact_bar else "f2"
-            out_name = f"{stem_l}_VS_{stem_r}_SPLIT_v5_{bar_tag}_2560x1440.jpg"
+            bar_tag = ("c7" if compact_bar else "f7") if show_bottom_bar else "nb7"
+            np_tag = "np" if (show_top_nameplates and right_img_path) else "nonp"
+            lw_tag = cls._calc_nameplate_width(cls.turkish_upper(left_label)) if left_label else 400
+            rw_tag = cls._calc_nameplate_width(cls.turkish_upper(right_label)) if right_label else 440
+            size_tag = f"w{lw_tag}_{rw_tag}" if (show_top_nameplates and right_img_path) else "w0"
+            out_name = f"{stem_l}_VS_{stem_r}_SPLIT_v7_smart_{bar_tag}_{np_tag}_{size_tag}_2560x1440.jpg"
             out_path = os.path.join(target_dir, out_name)
-            if os.path.exists(out_path) and os.path.getsize(out_path) > 15000:
-                return out_path
+
+            layout_cache = cls._load_split_layout_cache()
+            if os.path.exists(out_path) and os.path.getsize(out_path) > 15000 and out_name in layout_cache:
+                return (out_path, layout_cache[out_name]) if return_layout else out_path
 
             full_w, full_h = 2560, 1440
             half_w = 1280
 
-            def _crop_cover(im_path, w, h):
+            def _crop_cover_with_face(im_path, w, h):
                 with Image.open(im_path) as im:
                     im = im.convert("RGB")
                     orig_w, orig_h = im.size
                     fx, fy = cls.detect_image_subject_focus_2d(im_path)
                     base_scale = max(w / float(orig_w), h / float(orig_h))
                     if w == half_w:
-                        # Eğer karakter görselin sağ/sol kenarına çok yakınsa (örn: Garen fx=0.792, Shen fx=0.747, Camille fx=0.837),
-                        # yüzün sağ kenara yapışmaması ve tam yarı-ekranın ortasına (w*0.50) gelmesi için dinamik ölçek uygula!
-                        edge_dist_x = max(0.16, min(fx, 1.0 - fx))
+                        edge_dist_x = max(0.14, min(fx, 1.0 - fx))
                         req_w_for_center = (w * 0.50) / edge_dist_x
-                        scale_for_x = min(base_scale * 1.32, req_w_for_center / float(orig_w))
+                        # Kenara yakın karakterleri (Camille, Garen, K'Sante vb.) tam ortalamak için 1.55x'e kadar zoom izni
+                        scale_for_x = min(base_scale * 1.55, req_w_for_center / float(orig_w))
                         scale = max(base_scale * 1.12, scale_for_x)
                     else:
                         scale = base_scale
@@ -3120,50 +4021,154 @@ class DaVinciTimelineExporter:
                     resized = im.resize((sw, sh), Image.Resampling.LANCZOS)
                     center_px = int(round(fx * sw))
                     center_py = int(round(fy * sh))
-                    # Karakterin yüzünü yatayda tam ortaya (w*0.50), dikeyde üst-orta altın noktaya (h*0.26) oturt
+                    # Yüzü yatayda merkeze, dikeyde h*0.30 noktasına oturt (üstte temiz nefes payı)
                     crop_x0 = max(0, min(sw - w, center_px - (w // 2)))
-                    crop_y0 = max(0, min(sh - h, center_py - int(h * 0.26)))
-                    return resized.crop((crop_x0, crop_y0, crop_x0 + w, crop_y0 + h))
+                    crop_y0 = max(0, min(sh - h, center_py - int(h * 0.30)))
+                    cropped = resized.crop((crop_x0, crop_y0, crop_x0 + w, crop_y0 + h))
+                    face_in_crop = (center_px - crop_x0, center_py - crop_y0)
+                    return cropped, face_in_crop
 
-            if right_img_path and os.path.exists(right_img_path):
-                left_half = _crop_cover(left_img_path, half_w, full_h)
-                right_half = _crop_cover(right_img_path, half_w, full_h)
-                canvas = Image.new("RGB", (full_w, full_h))
-                canvas.paste(left_half, (0, 0))
-                canvas.paste(right_half, (half_w, 0))
-                draw = ImageDraw.Draw(canvas)
-                # Orta keskin sınır çizgisi (X=1279..1281)
-                draw.line([(half_w - 1, 0), (half_w - 1, full_h)], fill=(15, 23, 42), width=3)
+            has_right = bool(right_img_path and os.path.exists(right_img_path))
+            left_face = (640, 360)
+            right_face = (640, 360)
+            left_half = None
+            right_half = None
+
+            if has_right:
+                left_half, left_face = _crop_cover_with_face(left_img_path, half_w, full_h)
+                right_half, right_face = _crop_cover_with_face(right_img_path, half_w, full_h)
+                canvas_rgb = Image.new("RGB", (full_w, full_h))
+                canvas_rgb.paste(left_half, (0, 0))
+                canvas_rgb.paste(right_half, (half_w, 0))
             else:
-                canvas = _crop_cover(left_img_path, full_w, full_h)
-                draw = ImageDraw.Draw(canvas)
+                canvas_rgb, left_face = _crop_cover_with_face(left_img_path, full_w, full_h)
 
-            # Alt replik bölgesi için zarif ve taşmayan Frosted Glass / Gaussian Blur şeridi
+            canvas = canvas_rgb.convert("RGBA")
+
+            # Sinematik Alt Yumuşak Vinyet (Alt HUD'ın görselden temiz ayrışması için)
+            if show_bottom_bar:
+                vig_h = 300
+                vy = np.linspace(0.0, 1.0, vig_h, dtype=np.float32)[:, None]
+                vig_a = np.broadcast_to((vy ** 1.8 * 128.0).astype(np.uint8), (vig_h, full_w))
+                vig_arr = np.zeros((vig_h, full_w, 4), dtype=np.uint8)
+                vig_arr[:, :, 0] = 4
+                vig_arr[:, :, 1] = 8
+                vig_arr[:, :, 2] = 16
+                vig_arr[:, :, 3] = vig_a
+                bot_reg = canvas.crop((0, full_h - vig_h, full_w, full_h))
+                canvas.paste(Image.alpha_composite(bot_reg, Image.fromarray(vig_arr, "RGBA")), (0, full_h - vig_h))
+
+            # Alt HUD koordinatları (sadeleştirilmiş eylem metnine göre dengeli ve zarif genişlik)
             if compact_bar:
-                # Sadece tek satır eylem/olay yazısı varken (uzun atıf başlıklarının bile sağdan/soldan taşmaması için 1960x116px)
-                bx0, by0 = 300, 1222
-                bx1, by1 = 2260, 1338
+                # Sade eylem başlığı (örn. 'Yetenek Kullanınca', 'İlk Karşılaşma') -> 1120x102px zarif plaka
+                bx0, by0 = 720, 1230
+                bx1, by1 = 1840, 1332
+                hud_chamfer = 24
+                hud_glow = (245, 200, 82)
+                hud_wing = 128
+                bottom_cy = 1281
+                lower_np_y = 1138
             else:
-                # Eylem + Replik metni varken önceki 2440x340px dev kutu yerine yüksekliği zarif ama yanlardan taşmayan 2040x200px kutu
-                bx0, by0 = 260, 1160
-                bx1, by1 = 2300, 1360
+                # Eylem + Replik metni -> 1840x216px dengeli Hextech HUD
+                bx0, by0 = 360, 1152
+                bx1, by1 = 2200, 1368
+                hud_chamfer = 32
+                hud_glow = (64, 224, 242)
+                hud_wing = 96
+                bottom_cy = 1260
+                lower_np_y = 1068
 
-            blur_patch = canvas.crop((bx0, by0, bx1, by1)).filter(ImageFilter.GaussianBlur(radius=22))
-            blur_patch = ImageEnhance.Brightness(blur_patch).enhance(0.32)
-            canvas.paste(blur_patch, (bx0, by0))
+            left_np_xy = [640, 68]
+            right_np_xy = [1920, 68]
 
-            # Blur kutusunun üst ve alt ince parlak çerçevesi
-            draw = ImageDraw.Draw(canvas)
-            draw.line([(bx0, by0), (bx1, by0)], fill=(255, 255, 255, 45), width=2)
-            draw.line([(bx0, by1), (bx1, by1)], fill=(255, 255, 255, 35), width=2)
-            draw.line([(bx0, by0), (bx0, by1)], fill=(255, 255, 255, 40), width=2)
-            draw.line([(bx1, by0), (bx1, by1)], fill=(255, 255, 255, 40), width=2)
+            # Orta Hextech Altın Ayırıcı + Global Dinamik İsim Plakaları
+            if has_right:
+                div_end = (by0 - 6) if show_bottom_bar else full_h
+                orn_list = [68] if show_top_nameplates else []
+                cls._draw_hextech_vertical_divider(
+                    canvas,
+                    x_center=half_w,
+                    y_top=0,
+                    y_bottom=div_end,
+                    glow_rgb=(245, 200, 82),
+                    ornament_ys=orn_list,
+                )
 
-            canvas.save(out_path, "JPEG", quality=95)
-            return out_path
+                if show_top_nameplates:
+                    np_h = 66
+                    lx, ly, l_slot = cls._select_smart_nameplate_pos(
+                        left_half, "left", left_face, lw_tag, np_h, bottom_safe_y=lower_np_y
+                    )
+                    rx, ry, r_slot = cls._select_smart_nameplate_pos(
+                        right_half, "right", right_face, rw_tag, np_h, bottom_safe_y=lower_np_y
+                    )
+                    left_np_xy = [lx, ly]
+                    right_np_xy = [rx, ry]
+
+                    # Sol Konuşan Plakası (Turkuaz-Altın Hextech - yüzü kapatmayan dinamik konum)
+                    cls._draw_hextech_panel(
+                        canvas,
+                        x0=int(lx - lw_tag // 2),
+                        y0=int(ly - np_h // 2),
+                        x1=int(lx + lw_tag // 2),
+                        y1=int(ly + np_h // 2),
+                        chamfer=16,
+                        glow_rgb=(64, 224, 242),
+                        frosted=True,
+                        show_wings=True,
+                        show_top_crest=True,
+                        show_bottom_crest=False,
+                        wing_extent=30,
+                        glass_opacity=202,
+                    )
+                    # Sağ Hedef Plakası (Kehribar-Altın Hextech - yüzü kapatmayan dinamik konum)
+                    cls._draw_hextech_panel(
+                        canvas,
+                        x0=int(rx - rw_tag // 2),
+                        y0=int(ry - np_h // 2),
+                        x1=int(rx + rw_tag // 2),
+                        y1=int(ry + np_h // 2),
+                        chamfer=16,
+                        glow_rgb=(255, 166, 64),
+                        frosted=True,
+                        show_wings=True,
+                        show_top_crest=True,
+                        show_bottom_crest=False,
+                        wing_extent=30,
+                        glass_opacity=202,
+                    )
+
+            # Alt Premium Hextech Eylem & Replik HUD Plakası
+            if show_bottom_bar:
+                cls._draw_hextech_panel(
+                    canvas,
+                    x0=bx0,
+                    y0=by0,
+                    x1=bx1,
+                    y1=by1,
+                    chamfer=hud_chamfer,
+                    glow_rgb=hud_glow,
+                    frosted=True,
+                    show_wings=True,
+                    show_top_crest=True,
+                    show_bottom_crest=True,
+                    wing_extent=hud_wing,
+                    glass_opacity=214,
+                )
+
+            canvas.convert("RGB").save(out_path, "JPEG", quality=95)
+            layout_info = {
+                "left_np_xy": left_np_xy,
+                "right_np_xy": right_np_xy,
+                "left_np_w": lw_tag,
+                "right_np_w": rw_tag,
+                "bottom_cy": bottom_cy,
+            }
+            cls._save_split_layout_entry(out_name, layout_info)
+            return (out_path, layout_info) if return_layout else out_path
         except Exception as e:
             print(f"⚠️ Split scene hazirlanamadi ({left_img_path}): {e}")
-            return left_img_path
+            return (left_img_path, default_layout) if return_layout else left_img_path
 
     @classmethod
     def _resolve_item_partner(cls, item: dict, primary_champ: str = "Azir") -> str:
@@ -3227,12 +4232,13 @@ class DaVinciTimelineExporter:
         return "Karşılaşma"
 
     @classmethod
-    def _prepare_versus_scene_2560x1440(cls, left_img_path: str, right_img_path: str, speaking_side: str = "left", left_name: str = "Şampiyon", right_name: str = "Hedef", is_ally: bool = False, out_dir: str = None) -> str:
+    def _prepare_versus_scene_2560x1440(cls, left_img_path: str, right_img_path: str, speaking_side: str = "left", left_name: str = "Şampiyon", right_name: str = "Hedef", is_ally: bool = False, out_dir: str = None, include_action_banner: bool = True) -> str:
         """
         Kullanıcı İsteği - Preview ile Birebir Aynı Versus Sahnesi (2560x1440):
         - Sol ve Sağda iki karakter kartı (1080x608).
         - Yuvarlak / Kare Kart Desteği (Madde 7): 16:9'a zorlanmadan 608x608 dairesel formatta, dairesel border ve glow ile hizalı gösterilir.
         - Dost Karşılaşması Rengi (Madde 4): Dost ise zümrüt yeşili (16, 185, 129), düşman ise gül kırmızısı (244, 63, 94).
+        - Üst ortada (X=1280, Y=160) pahlı metalik Hextech eylem başlık plakası (Dost/Düşman dinamik temalı).
         - Yükseklik farkı: Konuşan kart Y=270 (hafif yukarıda), Dinleyen kart Y=340 (hafif aşağıda, 70px fark).
         - Dinleyen kart: Sönük koyu border, %65 parlaklık.
         """
@@ -3240,19 +4246,40 @@ class DaVinciTimelineExporter:
             return left_img_path
         try:
             from PIL import Image, ImageFilter, ImageEnhance, ImageDraw
+            import numpy as np
+
             target_dir = out_dir or os.path.dirname(os.path.abspath(left_img_path))
             stem_l = os.path.splitext(os.path.basename(left_img_path))[0]
             stem_r = os.path.splitext(os.path.basename(right_img_path))[0] if (right_img_path and os.path.exists(right_img_path)) else "SOLO"
             safe_l = re.sub(r'[^a-zA-Z0-9_]', '_', cls.turkish_to_ascii(stem_l)).strip('_')
             safe_r = re.sub(r'[^a-zA-Z0-9_]', '_', cls.turkish_to_ascii(stem_r)).strip('_')
             safe_rel = "ALLY" if is_ally else "ENEMY"
-            out_name = f"{safe_l}_VS_{safe_r}_{safe_rel}_TURN_{speaking_side}_2560x1440.jpg"
+            act_tag = "ACT" if include_action_banner else "NOACT"
+            out_name = f"{safe_l}_VS_{safe_r}_{safe_rel}_TURN_{speaking_side}_{act_tag}_v2_hextech_2560x1440.jpg"
             out_path = os.path.join(target_dir, out_name)
             if os.path.exists(out_path) and os.path.getsize(out_path) > 20000:
                 return out_path
 
             full_w, full_h = 2560, 1440
-            canvas = Image.new("RGBA", (full_w, full_h), (8, 12, 20, 255))
+
+            # Madde 4: Dost karşılaşmalarında yeşil, düşmanda kırmızı border
+            ally_rgb = (16, 185, 129)   # Canlı Zümrüt Yeşili
+            enemy_rgb = (244, 63, 94)   # Canlı Gül Kırmızısı
+            border_color_rgb = ally_rgb if is_ally else enemy_rgb
+
+            # Sinematik radyal atmosferik arka plan (düz tek renk yerine derin safir-obsidyen stüdyo ışığı)
+            yy = np.linspace(-1.0, 1.0, full_h, dtype=np.float32)[:, None]
+            xx = np.linspace(-1.0, 1.0, full_w, dtype=np.float32)[None, :]
+            rad = np.clip(1.0 - np.sqrt((xx * 0.88) ** 2 + (yy * 1.05) ** 2), 0.0, 1.0) ** 1.6
+            # Konuşan kart arkasında çok ince ortam parıltısı
+            spk_cx = -0.47 if speaking_side == "left" else 0.47
+            spk_aura = np.clip(1.0 - np.sqrt(((xx - spk_cx) * 1.35) ** 2 + ((yy + 0.14) * 1.65) ** 2), 0.0, 1.0) ** 2.4
+
+            bg_r = np.clip(6.0 + rad * 15.0 + spk_aura * border_color_rgb[0] * 0.11, 0, 255).astype(np.uint8)
+            bg_g = np.clip(9.0 + rad * 23.0 + spk_aura * border_color_rgb[1] * 0.11, 0, 255).astype(np.uint8)
+            bg_b = np.clip(16.0 + rad * 38.0 + spk_aura * border_color_rgb[2] * 0.11, 0, 255).astype(np.uint8)
+            bg_a = np.full((full_h, full_w), 255, dtype=np.uint8)
+            canvas = Image.fromarray(np.dstack([bg_r, bg_g, bg_b, bg_a]), "RGBA")
 
             card_w, card_h = 1080, 608
             corner_radius = 24
@@ -3261,11 +4288,6 @@ class DaVinciTimelineExporter:
             right_box_x = 1340
             left_y = 270 if speaking_side == "left" else 340
             right_y = 270 if speaking_side == "right" else 340
-
-            # Madde 4: Dost karşılaşmalarında yeşil, düşmanda kırmızı border
-            ally_rgb = (16, 185, 129)   # Canlı Zümrüt Yeşili
-            enemy_rgb = (244, 63, 94)   # Canlı Gül Kırmızısı
-            border_color_rgb = ally_rgb if is_ally else enemy_rgb
 
             def _inspect_is_round(im_path):
                 if not im_path or not os.path.exists(im_path):
@@ -3391,6 +4413,60 @@ class DaVinciTimelineExporter:
             if card_r:
                 _draw_card_border(canvas, cur_right_x, right_y, cw_r, ch_r, is_speaker=(speaking_side == "right"), is_round=right_is_round, color_rgb=border_color_rgb)
 
+            # 4. Kartlar Arası Zarif Hextech Dikey Enerji Sütunu & Elmas Mücevher
+            if card_r:
+                cls._draw_hextech_vertical_divider(
+                    canvas,
+                    x_center=1280,
+                    y_top=330,
+                    y_bottom=870,
+                    accent_primary=(72, 205, 155) if is_ally else (216, 165, 82),
+                    accent_bright=(210, 252, 232) if is_ally else (250, 232, 188),
+                    glow_rgb=border_color_rgb,
+                    ornament_ys=[600],
+                )
+
+            # 5. Üst Ortada Pahlı Metalik Hextech Eylem Başlığı Plakası (Merkez: X=1280, Y=160 -> top_banner_y ile birebir!)
+            if include_action_banner:
+                if is_ally:
+                    cls._draw_hextech_panel(
+                        canvas,
+                        x0=780,
+                        y0=114,
+                        x1=1780,
+                        y1=206,
+                        chamfer=22,
+                        accent_primary=(52, 198, 146),
+                        accent_bright=(206, 252, 232),
+                        accent_dark=(16, 98, 72),
+                        glow_rgb=(16, 185, 129),
+                        frosted=False,
+                        show_wings=True,
+                        show_top_crest=True,
+                        show_bottom_crest=True,
+                        wing_extent=118,
+                        glass_opacity=222,
+                    )
+                else:
+                    cls._draw_hextech_panel(
+                        canvas,
+                        x0=780,
+                        y0=114,
+                        x1=1780,
+                        y1=206,
+                        chamfer=22,
+                        accent_primary=(212, 162, 78),
+                        accent_bright=(250, 234, 190),
+                        accent_dark=(122, 46, 56),
+                        glow_rgb=(244, 63, 94),
+                        frosted=False,
+                        show_wings=True,
+                        show_top_crest=True,
+                        show_bottom_crest=True,
+                        wing_extent=118,
+                        glass_opacity=222,
+                    )
+
             final_rgb = canvas.convert("RGB")
             os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
             final_rgb.save(out_path, "JPEG", quality=95)
@@ -3447,19 +4523,19 @@ class DaVinciTimelineExporter:
         left_half_x = round(-640.0 / scale_factor, 6)
         right_half_x = round(640.0 / scale_factor, 6)
         bottom_text_x = 0.0
-        # Küçültülmüş zarif blur cam kutusunun tam dikey merkezi:
-        # include_text açıkken Y: 1160..1360 (merkez 1260px -> -540px -> -37.5)
-        # include_text kapalıyken Y: 1220..1340 (merkez 1280px -> -560px -> -38.888889)
-        bottom_center_px = -540.0 if include_text else -560.0
+        # Küçültülmüş zarif Hextech HUD cam plakasının tam dikey merkezi:
+        # include_text açıkken Y: 1152..1368 (merkez 1260px -> -540px -> -37.5)
+        # include_text kapalıyken Y: 1230..1332 (merkez 1281px -> -561px -> -38.958333)
+        bottom_center_px = -540.0 if include_text else -561.0
         bottom_text_y = round(bottom_center_px / scale_factor, 6)
-        top_names_y = round(580.0 / scale_factor, 6)
+        top_names_y = round(652.0 / scale_factor, 6)  # varsayılan Y=68px (dinamik yerleşim yoksa)
 
-        # Kullanıcı İsteği: Alt kısımdaki eylem ve replik yazısını küçültüp zarif hale getir ve atıflarda taşmayı önle
+        # Kullanıcı İsteği: Alt kısımdaki eylem ve replik yazısını zarif tut ve taşmayı önle
         raw_spk_sz = int(font_size_spk or 32)
         raw_quo_sz = int(font_size_quote or 38)
-        eff_spk_size = min(31, max(22, int(round(raw_spk_sz * 0.70)))) if raw_spk_sz > 32 else max(22, raw_spk_sz)
+        eff_spk_size = min(32, max(24, int(round(raw_spk_sz * 0.72)))) if raw_spk_sz > 32 else max(24, raw_spk_sz)
         eff_quo_size = min(37, max(26, int(round(raw_quo_sz * 0.74)))) if raw_quo_sz > 38 else max(26, raw_quo_sz)
-        eff_act_only_size = min(31, max(24, eff_spk_size))
+        eff_act_only_size = min(34, max(28, eff_spk_size + 2))
 
         spk_rgba = cls._hex_to_fcpxml_rgba(spk_color_hex, "0.25 0.88 0.95 1")
         quo_rgba = cls._hex_to_fcpxml_rgba(quote_color_hex, "1 0.88 0.28 1")
@@ -3508,10 +4584,30 @@ class DaVinciTimelineExporter:
             has_target = bool(target_champ and raw_target_splash and os.path.exists(raw_target_splash))
 
             compact_flag = not bool(include_text)
+            show_bottom_bar = bool(include_text or include_action_label)
+            spk_raw_name = item.get('speaker', '') or ''
+            scene_layout = {"left_np_xy": [640, 68], "right_np_xy": [1920, 68], "bottom_cy": 1281 if compact_flag else 1260}
             if has_target:
-                scene_splash = cls._prepare_split_scene_2560x1440(raw_main_splash, raw_target_splash, compact_bar=compact_flag)
+                scene_splash, scene_layout = cls._prepare_split_scene_2560x1440(
+                    raw_main_splash,
+                    raw_target_splash,
+                    compact_bar=compact_flag,
+                    show_bottom_bar=show_bottom_bar,
+                    left_label=spk_raw_name,
+                    right_label=target_champ,
+                    return_layout=True,
+                )
+            elif raw_main_splash:
+                scene_splash, scene_layout = cls._prepare_split_scene_2560x1440(
+                    raw_main_splash,
+                    None,
+                    compact_bar=compact_flag,
+                    show_bottom_bar=show_bottom_bar,
+                    left_label=spk_raw_name,
+                    return_layout=True,
+                )
             else:
-                scene_splash = cls._prepare_split_scene_2560x1440(raw_main_splash, None, compact_bar=compact_flag) if raw_main_splash else None
+                scene_splash = None
 
             scene_img_id, scene_img_stem = _reg_img(scene_splash) if scene_splash else (None, "")
 
@@ -3528,8 +4624,19 @@ class DaVinciTimelineExporter:
             if not action_tr:
                 action_tr = cls.format_event_action_template(raw_ev_str, '')
 
+            # Ekranda zaten görünen isimleri ve gereksiz teknik ekleri temizleyerek sade, net eylem üret
+            action_tr = cls.simplify_action_for_video(
+                action_tr,
+                raw_event=raw_ev_str,
+                speaker=spk_raw_name,
+                target=target_champ,
+                has_target_on_screen=has_target,
+            )
+
             quote_raw = (item.get('transcript') or '').strip().strip(' "\'“”«»')
-            wrapped_quote = cls.balance_wrap(quote_raw, max_chars=46) if quote_raw else ""
+            # Alt Hextech panel geniş (~1800px); 62-66 karakter dengeli sarım neredeyse tüm replikleri 1-2 satırda tutar
+            wrap_limit = 64 if len(quote_raw) <= 130 else 72
+            wrapped_quote = cls.balance_wrap(quote_raw, max_chars=wrap_limit) if quote_raw else ""
 
             parsed_clips.append({
                 "idx": idx,
@@ -3543,7 +4650,10 @@ class DaVinciTimelineExporter:
                 "target_skin_name": item.get('target_skin_name', ''),
                 "action_tr": action_tr,
                 "wrapped_quote": wrapped_quote,
-                "speaker": item.get('speaker', '')
+                "speaker": spk_raw_name,
+                "left_np_xy": scene_layout.get("left_np_xy", [640, 68]),
+                "right_np_xy": scene_layout.get("right_np_xy", [1920, 68]),
+                "bottom_cy": scene_layout.get("bottom_cy", 1281 if compact_flag else 1260),
             })
 
         # Her klibin timeline üzerindeki kesin başlangıç karesini (start_frame) ve ses süresini belirle.
@@ -3588,20 +4698,29 @@ class DaVinciTimelineExporter:
 
             inner_elements_xml = []
 
-            # 1) Karakter Başlıkları:
-            #    - Üst Sol Konuşan Başlığı (AZİR) tüm blok boyunca kesintisiz tek parça durur (lane="3")
-            #    - Üst Sağ Hedef Başlığı (İRELİA / LİLLİA) tüm blok boyunca kesintisiz tek parça durur (lane="4")
-            #    Kullanıcı İsteği: Replik metinleri kapalı olsa dahi karakter isim başlıkları daima korunur!
+            # 1) Karakter Başlıkları (Global Dinamik Yüzden Kaçan İsim Plakası Koordinatlarıyla %100 Senkron):
+            #    - Sol Konuşan Başlığı tüm blok boyunca kesintisiz tek parça durur (lane="3")
+            #    - Sağ Hedef Başlığı tüm blok boyunca kesintisiz tek parça durur (lane="4")
             if first_c['has_target']:
+                l_xy = first_c.get('left_np_xy') or [640, 68]
+                r_xy = first_c.get('right_np_xy') or [1920, 68]
+                dyn_left_x = round((float(l_xy[0]) - 1280.0) / scale_factor, 6)
+                dyn_left_y = round((720.0 - float(l_xy[1])) / scale_factor, 6)
+                dyn_right_x = round((float(r_xy[0]) - 1280.0) / scale_factor, 6)
+                dyn_right_y = round((720.0 - float(r_xy[1])) / scale_factor, 6)
+
+                spk_hdr_sz = 38 if len(spk_up) <= 13 else max(28, int(490 / max(1, len(spk_up))))
+                tgt_hdr_sz = 38 if len(tgt_up) <= 13 else max(28, int(490 / max(1, len(tgt_up))))
+
                 style_hdr_spk_block = f"ts_hdr_spk_b{block_counter}"
                 inner_elements_xml.append(f"""
                   <title name="{escape(spk_up)}" lane="3" ref="r_title" offset="0s" duration="{b_dur_str}" start="0s">
-                    <adjust-transform position="{left_half_x} {top_names_y}" scale="0.82 0.82"/>
+                    <adjust-transform position="{dyn_left_x} {dyn_left_y}" scale="0.82 0.82"/>
                     <text>
                       <text-style ref="{style_hdr_spk_block}">{escape(spk_up)}</text-style>
                     </text>
                     <text-style-def id="{style_hdr_spk_block}">
-                      <text-style font="{escape(font_family)}" fontSize="42" fontFace="{escape(clean_face)}" bold="{bold_attr}" fontColor="{spk_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
+                      <text-style font="{escape(font_family)}" fontSize="{spk_hdr_sz}" fontFace="{escape(clean_face)}" bold="{bold_attr}" fontColor="{spk_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
                     </text-style-def>
                   </title>""")
 
@@ -3609,46 +4728,69 @@ class DaVinciTimelineExporter:
                     style_hdr_tgt_id = f"ts_hdr_tgt_b{block_counter}"
                     inner_elements_xml.append(f"""
                   <title name="{escape(tgt_up)}" lane="4" ref="r_title" offset="0s" duration="{b_dur_str}" start="0s">
-                    <adjust-transform position="{right_half_x} {top_names_y}" scale="0.82 0.82"/>
+                    <adjust-transform position="{dyn_right_x} {dyn_right_y}" scale="0.82 0.82"/>
                     <text>
                       <text-style ref="{style_hdr_tgt_id}">{escape(tgt_up)}</text-style>
                     </text>
                     <text-style-def id="{style_hdr_tgt_id}">
-                      <text-style font="{escape(font_family)}" fontSize="42" fontFace="{escape(clean_face)}" bold="{bold_attr}" fontColor="1 0.65 0.25 1" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
+                      <text-style font="{escape(font_family)}" fontSize="{tgt_hdr_sz}" fontFace="{escape(clean_face)}" bold="{bold_attr}" fontColor="1 0.65 0.25 1" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
                     </text-style-def>
                   </title>""")
 
-            # 2) Her bir replik klibinin kendi Sesi (lane="-1") ve kendi Alt Replik Metni (lane="2"):
+            # 2) Her bir replik klibinin kendi Sesi (lane="-1") ve kendi Alt Eylem / Replik Metni (lane="2"):
             #    Sadece ses süresi (audio_dur_frames) kadar sürer, böylece iki replik arasında tam istenen gap boşluğu oluşur!
             for c in block:
                 c_idx = c['idx']
                 c_rel_start = c['start_frame'] - b_start_frame
                 c_rel_offset = f"{c_rel_start}/{fps}s"
                 c_aud_dur_str = f"{c['audio_dur_frames']}/{fps}s"
+                c_bot_y = round((720.0 - float(c.get('bottom_cy', 1260 if include_text else 1281))) / scale_factor, 6)
 
-                # Kullanıcı İsteği: include_text kapalı olsa bile replik metni yerine sadece karakter başlığı / eylem etiketi eklenir veya replik gizlenir
                 if include_text:
                     style_act_id = f"ts_act_{c_idx}"
                     style_quo_id = f"ts_quo_{c_idx}"
-                    c_tgt_up = cls.turkish_upper(c['target_champ'] or '')
                     act_escaped = escape(c['action_tr'])
-                    header_prefix = f"{escape(spk_up)} ➔ {escape(c_tgt_up)} • " if c_tgt_up else f"{escape(spk_up)} • "
+                    # Üstte zaten konuşan & hedef adı varsa alt eylemde tekrarlama! Sadece sade eylem yaz.
+                    act_line = act_escaped if c['has_target'] else (f"{escape(spk_up)} • {act_escaped}" if act_escaped else escape(spk_up))
 
                     if c['wrapped_quote']:
+                        q_lines = c['wrapped_quote'].split('\n')
+                        q_line_cnt = len(q_lines)
+                        q_max_len = max((len(ln) for ln in q_lines), default=0)
+
+                        # Dinamik Hextech kutu sığdırma: satır sayısı ve satır genişliğine göre taşmayı %100 önle
+                        if q_line_cnt <= 1:
+                            dyn_spk_sz = eff_spk_size
+                            dyn_quo_sz = eff_quo_size
+                        elif q_line_cnt == 2:
+                            dyn_spk_sz = min(eff_spk_size, 23)
+                            dyn_quo_sz = min(eff_quo_size, 28)
+                        elif q_line_cnt == 3:
+                            dyn_spk_sz = max(18, min(eff_spk_size, 20))
+                            dyn_quo_sz = max(21, min(eff_quo_size, 23))
+                        else:
+                            dyn_spk_sz = max(16, min(eff_spk_size, 18))
+                            dyn_quo_sz = max(18, min(eff_quo_size, 20))
+
+                        # Yatay taşma güvenliği (Hextech iç paneli ~1720px; geniş satırlarda orantılı küçült)
+                        if q_max_len > 62:
+                            h_cap = max(20, int(round(1760.0 / q_max_len)))
+                            dyn_quo_sz = min(dyn_quo_sz, h_cap)
+
                         quo_escaped = escape(c['wrapped_quote']).replace('\n', '&#13;&#10;')
                         text_inner_xml = f"""<text>
-                          <text-style ref="{style_act_id}">[ {header_prefix}{act_escaped} ]</text-style>
+                          <text-style ref="{style_act_id}">{act_line}</text-style>
                           <text-style ref="{style_quo_id}">&#13;&#10;“{quo_escaped}”</text-style>
                         </text>
                         <text-style-def id="{style_act_id}">
-                          <text-style font="{escape(font_family)}" fontSize="{eff_spk_size}" fontFace="{escape(spk_face)}" bold="{bold_attr}" italic="1" fontColor="{spk_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
+                          <text-style font="{escape(font_family)}" fontSize="{dyn_spk_sz}" fontFace="{escape(spk_face)}" bold="{bold_attr}" italic="1" fontColor="{spk_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
                         </text-style-def>
                         <text-style-def id="{style_quo_id}">
-                          <text-style font="{escape(font_family)}" fontSize="{eff_quo_size}" fontFace="{escape(clean_face)}" bold="{bold_attr}" fontColor="{quo_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="3 -3"/>
+                          <text-style font="{escape(font_family)}" fontSize="{dyn_quo_sz}" fontFace="{escape(clean_face)}" bold="{bold_attr}" fontColor="{quo_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="3 -3"/>
                         </text-style-def>"""
                     else:
                         text_inner_xml = f"""<text>
-                          <text-style ref="{style_act_id}">[ {header_prefix}{act_escaped} ]</text-style>
+                          <text-style ref="{style_act_id}">{act_line}</text-style>
                         </text>
                         <text-style-def id="{style_act_id}">
                           <text-style font="{escape(font_family)}" fontSize="{eff_act_only_size}" fontFace="{escape(spk_face)}" bold="{bold_attr}" italic="1" fontColor="{quo_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
@@ -3656,26 +4798,24 @@ class DaVinciTimelineExporter:
 
                     inner_elements_xml.append(f"""
                   <title name="{act_escaped}" lane="2" ref="r_title" offset="{c_rel_offset}" duration="{c_aud_dur_str}" start="0s">
-                    <adjust-transform position="{bottom_text_x} {bottom_text_y}" scale="1 1"/>
+                    <adjust-transform position="{bottom_text_x} {c_bot_y}" scale="1 1"/>
                     {text_inner_xml}
                   </title>""")
                 elif include_action_label and c['action_tr']:
-                    # Replik kapalı ama eylem başlığı veya karakter bilgisi aktif (Uzun atıflarda bile kutudan taşmayan dinamik boyut)
+                    # Replik kapalı, sadece sadeleştirilmiş ve temiz eylem başlığı (örn. 'Yetenek Kullanınca', 'İlk Karşılaşma')
                     style_act_id = f"ts_act_{c_idx}"
-                    c_tgt_up = cls.turkish_upper(c['target_champ'] or '')
                     act_escaped = escape(c['action_tr'])
-                    header_prefix = f"{escape(spk_up)} ➔ {escape(c_tgt_up)} • " if c_tgt_up else f"{escape(spk_up)} • "
-                    full_lbl_len = len(f"[ {spk_up} ➔ {c_tgt_up} • {c['action_tr']} ]") if c_tgt_up else len(f"[ {spk_up} • {c['action_tr']} ]")
-                    dyn_act_sz = max(23, min(eff_act_only_size, int(1520 / max(1, full_lbl_len)))) if full_lbl_len > 48 else eff_act_only_size
+                    full_lbl_len = len(c['action_tr'])
+                    dyn_act_sz = max(24, min(eff_act_only_size, int(960 / max(1, full_lbl_len)))) if full_lbl_len > 30 else eff_act_only_size
                     text_inner_xml = f"""<text>
-                      <text-style ref="{style_act_id}">[ {header_prefix}{act_escaped} ]</text-style>
+                      <text-style ref="{style_act_id}">{act_escaped}</text-style>
                     </text>
                     <text-style-def id="{style_act_id}">
-                      <text-style font="{escape(font_family)}" fontSize="{dyn_act_sz}" fontFace="{escape(spk_face)}" bold="{bold_attr}" italic="1" fontColor="{quo_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
+                      <text-style font="{escape(font_family)}" fontSize="{dyn_act_sz}" fontFace="{escape(clean_face)}" bold="{bold_attr}" italic="0" fontColor="{quo_rgba}" strokeColor="0 0 0 1" strokeWidth="{stroke_width}" alignment="center" shadowColor="0 0 0 0.95" shadowOffset="2 -2"/>
                     </text-style-def>"""
                     inner_elements_xml.append(f"""
                   <title name="{act_escaped}" lane="2" ref="r_title" offset="{c_rel_offset}" duration="{c_aud_dur_str}" start="0s">
-                    <adjust-transform position="{bottom_text_x} {bottom_text_y}" scale="1 1"/>
+                    <adjust-transform position="{bottom_text_x} {c_bot_y}" scale="1 1"/>
                     {text_inner_xml}
                   </title>""")
 
@@ -3859,7 +4999,7 @@ class DaVinciTimelineExporter:
             raw_act_info = f"{action_tr} {item.get('event', '')} {item.get('action_name', '')} {item.get('action_type', '')}".lower()
             is_ally = any(k in raw_act_info for k in ['dost', 'ally', 'arkadas', 'yardim', 'savunma'])
 
-            # 2560x1440 versus sahne görseli (Madde 4: Yeşil/Kırmızı Border + Madde 7: Yuvarlak Kart Desteği)
+            # 2560x1440 versus sahne görseli (Madde 4: Yeşil/Kırmızı Border + Madde 7: Yuvarlak Kart Desteği + Hextech Eylem Plakası)
             scene_path = None
             if include_splash and left_splash_path:
                 scene_path = cls._prepare_versus_scene_2560x1440(
@@ -3869,7 +5009,8 @@ class DaVinciTimelineExporter:
                     left_name=cls.turkish_upper(left_label),
                     right_name=cls.turkish_upper(right_label),
                     is_ally=is_ally,
-                    out_dir=scenes_dir
+                    out_dir=scenes_dir,
+                    include_action_banner=bool(include_action_label)
                 )
 
             scene_img_id = None

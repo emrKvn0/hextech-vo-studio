@@ -62,47 +62,53 @@ import threading
 
 _download_lock = threading.Lock()
 
+def get_downloaded_wads_dir():
+    if getattr(sys, 'frozen', False):
+        return os.path.join(os.path.dirname(sys.executable), "Downloaded_TR_WADs")
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Downloaded_TR_WADs")
+
 def ensure_champion_tr_wad(champ_name):
     """
     Kullanıcının oyunu İngilizce (en_US) olsa bile, Riot CDN üzerinden sadece istenen
-    şampiyonun Türkçe WAD dosyasını (~7-15 MB) güvenli ve sıralı biçimde indirip Türkçe ses sağlar.
+    şampiyonun Türkçe WAD dosyasını (~7-15 MB) güvenli ve sıralı biçimde indirip
+    oyun kurulum klasörüne dokunmadan proje içi Downloaded_TR_WADs klasörüne kaydeder.
     """
     manifest_downloader = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "ManifestDownloader.exe")
     if not os.path.exists(manifest_downloader):
         return None
     
-    out_dir = LOL_CHAMPIONS_PATH if os.path.exists(LOL_CHAMPIONS_PATH) else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Downloaded_TR_WADs")
+    out_dir = get_downloaded_wads_dir()
     os.makedirs(out_dir, exist_ok=True)
     target_file = f"{champ_name}.tr_TR.wad.client"
     expected_path = os.path.join(out_dir, target_file)
+    nested_path = os.path.join(out_dir, "DATA", "FINAL", "Champions", target_file)
 
-    # 1. Zaten indirilmiş veya diskte mevcutsa tekrar indirme
+    # 1. Zaten proje içi klasörde mevcutsa tekrar indirme
     if os.path.exists(expected_path) and os.path.getsize(expected_path) > 100000:
         return expected_path
-        
-    alt_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Downloaded_TR_WADs", target_file)
-    if os.path.exists(alt_path) and os.path.getsize(alt_path) > 100000:
-        return alt_path
+    if os.path.exists(nested_path) and os.path.getsize(nested_path) > 100000:
+        shutil.move(nested_path, expected_path)
+        return expected_path
 
     # 2. Aynı anda birden fazla indirme fırtınasını önlemek için Lock
     with _download_lock:
         # Kilit alındıktan sonra tekrar kontrol (double-checked locking)
         if os.path.exists(expected_path) and os.path.getsize(expected_path) > 100000:
             return expected_path
-        if os.path.exists(alt_path) and os.path.getsize(alt_path) > 100000:
-            return alt_path
+        if os.path.exists(nested_path) and os.path.getsize(nested_path) > 100000:
+            shutil.move(nested_path, expected_path)
+            return expected_path
 
         proc = None
         try:
             manifest_url = "https://lol.secure.dyn.riotcdn.net/channels/public/releases/3FDBAF8A23FAE03E.manifest"
-            print(f"☁️ [Riot Bulut CDN] '{champ_name}' için sadece 7-15 MB Türkçe ses paketi indiriliyor...")
+            print(f"☁️ [Riot Bulut CDN] '{champ_name}' için sadece 7-15 MB Türkçe ses paketi Downloaded_TR_WADs içine indiriliyor...")
             
-            output_target = out_dir if out_dir != LOL_CHAMPIONS_PATH else os.path.dirname(os.path.dirname(os.path.dirname(out_dir)))
             cmd = [
                 manifest_downloader,
                 manifest_url,
                 "-f", target_file,
-                "-o", output_target,
+                "-o", out_dir,
                 "-t", "4"
             ]
             cflags = 0x08000000 if sys.platform == 'win32' else 0
@@ -123,6 +129,8 @@ def ensure_champion_tr_wad(champ_name):
                     subprocess.run(f"taskkill /F /PID {proc.pid} /T", shell=True, capture_output=True)
                 return None
             
+            if os.path.exists(nested_path) and os.path.getsize(nested_path) > 100000:
+                shutil.move(nested_path, expected_path)
             if os.path.exists(expected_path) and os.path.getsize(expected_path) > 100000:
                 print(f"  ✅ [Riot CDN] '{champ_name}' Türkçe ses paketi başarıyla hazırlandı.")
                 return expected_path
@@ -138,58 +146,72 @@ def ensure_champion_tr_wad(champ_name):
 def find_champion_wad_files(champ_name, auto_download=True):
     """
     Şampiyon için dil/ses WAD dosyasını ve ana WAD dosyasını dinamik olarak bulur.
-    Öncelik: .tr_TR.wad.client -> (auto_download ise Riot CDN İndirme) -> .{any_locale}.wad.client -> .wad.client
+    Öncelik: LoL kurulumunda .tr_TR.wad.client -> proje içi Downloaded_TR_WADs ->
+             (auto_download ise Riot CDN'den Downloaded_TR_WADs içine indirme) -> .{any_locale}.wad.client -> .wad.client
     """
     c_clean = champ_name.lower().replace(" ", "").replace("'", "").replace("_", "")
-    if not os.path.exists(LOL_CHAMPIONS_PATH):
+    downloaded_wads_dir = get_downloaded_wads_dir()
+    lol_exists = os.path.exists(LOL_CHAMPIONS_PATH)
+    dl_exists = os.path.exists(downloaded_wads_dir)
+
+    if not lol_exists and not dl_exists and not auto_download:
         return None, None, champ_name
 
     matched_files = []
     actual_champ_name = champ_name
-    for f in os.listdir(LOL_CHAMPIONS_PATH):
-        if not f.endswith('.wad.client'):
-            continue
-        base = f.replace('.wad.client', '')
-        c_part = base.split('.')[0]
-        if c_part.lower().replace(" ", "").replace("'", "").replace("_", "") == c_clean:
-            matched_files.append(f)
-            actual_champ_name = c_part
+    if lol_exists:
+        for f in os.listdir(LOL_CHAMPIONS_PATH):
+            if not f.endswith('.wad.client'):
+                continue
+            base = f.replace('.wad.client', '')
+            c_part = base.split('.')[0]
+            if c_part.lower().replace(" ", "").replace("'", "").replace("_", "") == c_clean:
+                matched_files.append(f)
+                actual_champ_name = c_part
 
-    # 1. Dil/ses WAD dosyası ara (tr_TR öncelikli)
-    voice_wad_file = None
+    # 1. Dil/ses WAD dosyası ara (LoL kurulumunda tr_TR öncelikli)
+    voice_path = None
     for f in matched_files:
         if '.tr_tr.wad.client' in f.lower():
-            voice_wad_file = f
+            voice_path = os.path.join(LOL_CHAMPIONS_PATH, f)
             break
-            
-    # 2. Eğer yerel diskte tr_TR yoksa ve auto_download True ise, Riot CDN üzerinden kontrollü indir
-    if not voice_wad_file and auto_download:
+
+    # 1b. Proje içi Downloaded_TR_WADs klasöründe varsa onu kullan
+    if not voice_path and dl_exists:
+        for f in os.listdir(downloaded_wads_dir):
+            if f.lower().endswith('.tr_tr.wad.client'):
+                c_part = f.replace('.wad.client', '').split('.')[0]
+                if c_part.lower().replace(" ", "").replace("'", "").replace("_", "") == c_clean:
+                    candidate = os.path.join(downloaded_wads_dir, f)
+                    if os.path.getsize(candidate) > 100000:
+                        voice_path = candidate
+                        break
+
+    # 2. Eğer yerel diskte tr_TR yoksa ve auto_download True ise, Riot CDN üzerinden Downloaded_TR_WADs içine indir
+    if not voice_path and auto_download:
         downloaded = ensure_champion_tr_wad(actual_champ_name)
         if downloaded and os.path.exists(downloaded):
-            voice_wad_file = os.path.basename(downloaded)
+            voice_path = downloaded
 
     # 3. Hala yoksa mevcut herhangi bir dil dosyasını al (en_US vs)
-    if not voice_wad_file:
+    if not voice_path:
         for f in matched_files:
             parts = f.split('.')
             if len(parts) >= 4 and parts[-2] == 'wad' and parts[-1] == 'client':
-                voice_wad_file = f
+                voice_path = os.path.join(LOL_CHAMPIONS_PATH, f)
                 break
 
     # 4. Ana WAD dosyası ara
-    main_wad_file = None
+    main_path = None
     for f in matched_files:
         if f == f"{actual_champ_name}.wad.client" or f.lower() == f"{c_clean}.wad.client":
-            main_wad_file = f
+            main_path = os.path.join(LOL_CHAMPIONS_PATH, f)
             break
 
-    if not voice_wad_file and main_wad_file:
-        voice_wad_file = main_wad_file
-    if not main_wad_file and voice_wad_file:
-        main_wad_file = voice_wad_file
-
-    voice_path = os.path.join(LOL_CHAMPIONS_PATH, voice_wad_file) if voice_wad_file else None
-    main_path = os.path.join(LOL_CHAMPIONS_PATH, main_wad_file) if main_wad_file else None
+    if not voice_path and main_path:
+        voice_path = main_path
+    if not main_path and voice_path:
+        main_path = voice_path
 
     return voice_path, main_path, actual_champ_name
 

@@ -174,8 +174,9 @@ class SmartVoicePipeline:
                 language="tr",
                 initial_prompt=prompt,
                 beam_size=5,
-                vad_filter=True,
-                vad_parameters=dict(min_silence_duration_ms=250),
+                vad_filter=False,
+                no_speech_threshold=0.6,
+                log_prob_threshold=-1.0,
                 condition_on_previous_text=False,
                 temperature=0.0
             )

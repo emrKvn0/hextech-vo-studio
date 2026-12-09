@@ -431,7 +431,7 @@ class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
                         })
                         continue
 
-                    # 2. Whisper Large-v3-Turbo + Fonetik Güven Skoru ile Dinle
+                    # 2. Whisper Large-v3-Turbo + Wiki Event Bağlamı + Hibrit LLM Hakem
                     wav_p = jit_audio_streamer.get_or_extract_audio(spk, ev, target_champ=tgt, wem_id=wid, game=game)
                     if wav_p and os.path.exists(wav_p):
                         ai_res = AIVoiceDetector.transcribe_with_confidence(
@@ -442,18 +442,53 @@ class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
                         )
                         final_text = ai_res.get("text", "")
                         score = ai_res.get("confidence_score", 0)
-                        needs_rev = (score < 80) or any(w in final_text.lower() for w in ['teşkürt', 'şurima', 'demasya'])
+                        no_sp_prob = ai_res.get("no_speech_prob", 0.0)
+                        dur_sec = ai_res.get("duration", 0.0)
+
+                        # Event-bazlı İngilizce Wiki adaylarını daralt + akıllı triage & LLM Hakem
+                        en_cands = []
+                        llm_used = False
+                        try:
+                            from wiki_quote_sync import find_english_candidates
+                            from llm_vo_referee import evaluate_triage, adjudicate_item, detect_llm_backend
+                            en_cands = find_english_candidates(spk, ev, target_champ=tgt, max_candidates=5)
+                            triage = evaluate_triage(
+                                whisper_tr=final_text,
+                                confidence_score=score,
+                                no_speech_prob=no_sp_prob,
+                                duration=dur_sec,
+                                english_candidates=en_cands,
+                            )
+                            needs_rev = triage["needs_review"]
+                            if needs_rev and final_text and detect_llm_backend().get("provider") != "none":
+                                dec = adjudicate_item(
+                                    speaker=spk,
+                                    target=tgt,
+                                    raw_event=ev,
+                                    whisper_tr=final_text,
+                                    confidence_score=score,
+                                    english_candidates=en_cands,
+                                )
+                                if dec.get("final_tr"):
+                                    final_text = dec["final_tr"]
+                                    score = max(score, int(dec.get("confidence", score)))
+                                    needs_rev = bool(dec.get("needs_review", False))
+                                    llm_used = bool(dec.get("changed", False))
+                        except Exception:
+                            needs_rev = (score < 80) or any(w in final_text.lower() for w in ['teşkürt', 'şurima', 'demasya'])
 
                         if final_text:
                             # Teşkürtün -> Püskürtün otomatik düzeltme
                             final_text = re.sub(r'\bteşkürtün\b', 'Püskürtün', final_text, flags=re.IGNORECASE)
                             final_text = re.sub(r'\bteşkürt\b', 'Püskürt', final_text, flags=re.IGNORECASE)
 
+                            src_tag = "whisper_wiki_llm_referee" if llm_used else "whisper_turbo_ai"
                             resolved[key] = {
                                 "text": final_text,
                                 "confidence_score": score,
                                 "needs_review": needs_rev,
-                                "source": "whisper_turbo_ai",
+                                "source": src_tag,
+                                "english_candidates": [c["english_quote"] for c in en_cands[:3]],
                                 "speaker": spk,
                                 "target": tgt
                             }
@@ -466,8 +501,9 @@ class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
                                 cache[sk] = final_text
                             DaVinciTimelineExporter.save_transcript_cache(cache)
 
+                            llm_badge = " 🧠 [LLM Hakem]" if llm_used else ""
                             status_badge = " ⚠️ [İnceleme Gerekli]" if needs_rev else ""
-                            log_msg = f"🎙️ [Whisper AI {idx}/{total_count}] {spk}: \"{final_text}\" (Fonetik Güven: %{score}){status_badge}"
+                            log_msg = f"🎙️ [Whisper AI {idx}/{total_count}] {spk}: \"{final_text}\" (Fonetik Güven: %{score}){llm_badge}{status_badge}"
                             send_sse({
                                 "type": "progress",
                                 "current": idx,
@@ -476,6 +512,7 @@ class AudioStreamHandler(http.server.BaseHTTPRequestHandler):
                                 "text": final_text,
                                 "confidence_score": score,
                                 "needs_review": needs_rev,
+                                "english_candidates": [c["english_quote"] for c in en_cands[:3]],
                                 "speaker": spk,
                                 "target": tgt,
                                 "log": log_msg

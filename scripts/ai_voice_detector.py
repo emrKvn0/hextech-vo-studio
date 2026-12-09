@@ -221,7 +221,10 @@ class AIVoiceDetector:
         segs = []
         dur = 0.0
 
-        # Decode Parametreleri: Sıkılaştırılmış, halüsinasyonu kesen tam konfigürasyon
+        # Decode Parametreleri:
+        # İzole Riot VO kliplerinde (2-10sn) agresif Silero VAD bas/efektli/yumuşak başlayan
+        # ilk kelimeleri ("Geri...", "Ölülerin...", "Evet...") kırpabildiği için vad_filter=False tutulur;
+        # sessizlik/SFX koruması Whisper'ın kendi no_speech_threshold + log_prob eşikleriyle yapılır.
         transcribe_kwargs = dict(
             language="tr",
             initial_prompt=initial_prompt,
@@ -229,9 +232,9 @@ class AIVoiceDetector:
             temperature=0.0,
             condition_on_previous_text=False,
             compression_ratio_threshold=2.2,
+            log_prob_threshold=-1.0,
             no_speech_threshold=0.6,
-            vad_filter=True,
-            vad_parameters=dict(min_silence_duration_ms=250, speech_pad_ms=150)
+            vad_filter=False,
         )
 
         try:
